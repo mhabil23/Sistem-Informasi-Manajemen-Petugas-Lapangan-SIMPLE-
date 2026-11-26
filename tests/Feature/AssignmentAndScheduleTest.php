@@ -105,13 +105,11 @@ class AssignmentAndScheduleTest extends TestCase
     public function test_admin_can_manage_schedules(): void
     {
         $admin = User::where('role', 'admin')->first();
-
-        $response = $this->actingAs($admin)->get(route('admin.schedules.index'));
-        $response->assertStatus(200);
-        $response->assertSee('Jadwal Kegiatan');
+        $officer = User::where('role', 'petugas')->first();
 
         $createResponse = $this->actingAs($admin)->post(route('admin.schedules.store'), [
             'title' => 'Rapat Evaluasi Mingguan Petugas',
+            'officer_id' => $officer->id,
             'start_time' => now()->addDays(2)->setTime(9, 0)->format('Y-m-d H:i:s'),
             'end_time' => now()->addDays(2)->setTime(11, 0)->format('Y-m-d H:i:s'),
             'location' => 'Ruang Command Center SPKRT/SIMPLE',
@@ -121,16 +119,38 @@ class AssignmentAndScheduleTest extends TestCase
         $createResponse->assertRedirect(route('admin.schedules.index'));
         $this->assertDatabaseHas('schedules', [
             'title' => 'Rapat Evaluasi Mingguan Petugas',
+            'officer_id' => $officer->id,
         ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.schedules.index'));
+        $response->assertStatus(200);
+        $response->assertSee('Jadwal Kegiatan');
+        $response->assertSee($officer->name);
+        $response->assertDontSee('Status Petugas pada agenda ini');
+        $response->assertDontSee('-- Pilih Status Petugas --');
+        $response->assertDontSee('STATUS PETUGAS');
     }
 
     public function test_petugas_can_view_own_schedules(): void
     {
         $officer = User::where('role', 'petugas')->first();
 
+        Schedule::create([
+            'title' => 'Briefing Khusus Petugas',
+            'officer_id' => $officer->id,
+            'start_time' => now()->addDay()->setTime(9, 0),
+            'end_time' => now()->addDay()->setTime(11, 0),
+            'location' => 'Kantor BPS',
+            'status' => 'scheduled',
+            'officer_status' => 'active',
+        ]);
+
         $response = $this->actingAs($officer)->get(route('petugas.schedules.index'));
         $response->assertStatus(200);
         $response->assertSee('Agenda Lapangan Saya');
+        $response->assertSee('Briefing Khusus Petugas');
+        $response->assertDontSee('Aktif Bertugas');
+        $response->assertDontSee('Status Penugasan Anda');
     }
 
     public function test_show_assignment_renders_cleanly_even_if_assigned_officer_user_is_soft_deleted(): void

@@ -100,16 +100,6 @@
                         {{ $item->start_time->translatedFormat('l, d F Y') }}
                     </span>
                     <div class="d-flex align-items-center gap-1.5">
-                        @if(($item->officer_status ?? 'active') === 'inactive')
-                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-1 fw-bold" style="font-size: 0.72rem;" title="Status Penugasan Anda: Tidak Aktif">
-                                <i class="bi bi-person-x-fill me-1"></i> Tidak Aktif
-                            </span>
-                        @else
-                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fw-bold" style="font-size: 0.72rem;" title="Status Penugasan Anda: Aktif Bertugas">
-                                <i class="bi bi-person-check-fill me-1"></i> Aktif Bertugas
-                            </span>
-                        @endif
-
                         @if($item->status === 'completed')
                             <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold">
                                 <i class="bi bi-check-circle-fill me-1"></i> Selesai
