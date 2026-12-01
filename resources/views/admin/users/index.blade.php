@@ -282,8 +282,8 @@
             border-color: #005BAC;
         }
 
-        /* ROW 2: Role & Status */
-        .bento-table td[data-label="Role"] {
+        /* ROW 2: Status */
+        .bento-table td[data-label="Status"] {
             grid-column: 1 / 3 !important;
             grid-row: 2 / 3 !important;
             padding: 0.15rem 0 !important;
@@ -291,7 +291,7 @@
             text-align: left !important;
             width: 100% !important;
         }
-        .bento-table td[data-label="Role"]::before {
+        .bento-table td[data-label="Status"]::before {
             display: none !important;
         }
 
@@ -382,17 +382,17 @@
 
             <div class="col-6 col-md-3">
                 <select name="role" class="form-select">
-                    <option value="">-- Pilih Role --</option>
-                    <option value="admin" {{ request('role') === 'admin' ? 'selected' : '' }}>Administrator</option>
-                    <option value="pegawai" {{ request('role') === 'pegawai' ? 'selected' : '' }}>Pegawai / PML</option>
-                    <option value="petugas" {{ request('role') === 'petugas' ? 'selected' : '' }}>Petugas Lapangan</option>
+                    <option value="">-- Pilih Status --</option>
+                    <option value="petugas" {{ request('role') === 'petugas' ? 'selected' : '' }}>Mitra</option>
+                    <option value="pegawai" {{ request('role') === 'pegawai' ? 'selected' : '' }}>Pegawai Organik</option>
                     <option value="dual_role" {{ request('role') === 'dual_role' ? 'selected' : '' }}>Dual Role (+Admin)</option>
+                    <option value="admin" {{ request('role') === 'admin' ? 'selected' : '' }}>Administrator</option>
                 </select>
             </div>
 
             <div class="col-6 col-md-2">
                 <select name="status" class="form-select">
-                    <option value="">-- Pilih Status --</option>
+                    <option value="">-- Status Akun --</option>
                     <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Aktif</option>
                     <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Nonaktif</option>
                 </select>
@@ -419,9 +419,9 @@
             <h5 class="fw-bold text-dark mb-0" style="font-size: 1.05rem;">Daftar Pengguna Sistem</h5>
             <div class="user-stats-scroll gap-1 mt-1">
                 <span class="badge bg-light text-secondary border">Total Pengguna: {{ $totalUsers }}</span>
-                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Pegawai: {{ $totalPegawai }}</span>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Pegawai Organik: {{ $totalPegawai }}</span>
                 <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Dual Role (+Admin): {{ $totalDualRole }}</span>
-                <span class="badge bg-light text-secondary border">Petugas: {{ $totalOfficers }}</span>
+                <span class="badge bg-light text-secondary border">Mitra: {{ $totalOfficers }}</span>
                 <span class="badge bg-light text-secondary border">Admin: {{ $totalAdmins }}</span>
             </div>
         </div>
@@ -480,7 +480,7 @@
                         <input type="checkbox" id="selectAllUsersCheckbox" class="form-check-input" onchange="toggleSelectAllUsers(this)" title="Pilih Semua Pengguna di Halaman Ini">
                     </th>
                     <th style="width: 24%;">PENGGUNA</th>
-                    <th style="width: 14%;">ROLE</th>
+                    <th style="width: 14%;">STATUS</th>
                     <th style="width: 20%;">KONTAK</th>
                     <th class="text-center" style="width: 11%;">STATUS AKUN</th>
                     <th style="width: 10%;">TERDAFTAR</th>
@@ -537,8 +537,8 @@
                             </div>
                         </td>
 
-                        <!-- Role -->
-                        <td data-label="Role">
+                        <!-- Status -->
+                        <td data-label="Status">
                             <div class="d-flex align-items-center justify-content-between flex-wrap gap-1">
                                 <div class="d-inline-flex align-items-center gap-1 flex-wrap">
                                     @if($user->isMasterAdmin())
@@ -551,7 +551,7 @@
                                         </span>
                                     @elseif($user->role === 'pegawai')
                                         <span class="badge rounded-pill px-2.5 py-1" style="background: #E0F2FE; color: #0369A1; border: 1px solid #BAE6FD; font-weight: 600; font-size: 0.72rem;">
-                                            <i class="bi bi-person-badge me-1"></i> Pegawai / PML
+                                            <i class="bi bi-person-badge me-1"></i> Pegawai Organik
                                         </span>
                                         @if($user->can_switch_role)
                                             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-0.5" style="font-size: 0.65rem;" title="Memiliki hak Dual Role (bisa beralih peran jadi Admin)">
@@ -560,7 +560,7 @@
                                         @endif
                                     @else
                                         <span class="badge rounded-pill px-2.5 py-1" style="background: #FFF4ED; color: #C2410C; border: 1px solid #FFEDD5; font-weight: 600; font-size: 0.72rem;">
-                                            <i class="bi bi-person-check me-1"></i> Petugas
+                                            <i class="bi bi-person-check me-1"></i> Mitra
                                         </span>
                                         @if($user->can_switch_role)
                                             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-0.5" style="font-size: 0.65rem;" title="Memiliki hak Dual Role (bisa beralih peran jadi Admin)">
@@ -1027,10 +1027,10 @@
                             <input type="password" name="password" class="form-control" placeholder="Minimal 6 karakter" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label small fw-semibold text-secondary">ROLE / HAK AKSES <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary">STATUS PENGGUNA <span class="text-danger">*</span></label>
                             <select name="role" class="form-select" required>
-                                <option value="petugas" selected>Petugas Lapangan</option>
-                                <option value="pegawai">Pegawai / PML</option>
+                                <option value="petugas" selected>Mitra</option>
+                                <option value="pegawai">Pegawai Organik</option>
                                 <option value="admin">Administrator</option>
                             </select>
                         </div>
@@ -1130,10 +1130,10 @@
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">ROLE / HAK AKSES <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary">STATUS PENGGUNA <span class="text-danger">*</span></label>
                             <select id="edit_role" name="role" class="form-select" required>
-                                <option value="petugas">Petugas Lapangan</option>
-                                <option value="pegawai">Pegawai / PML</option>
+                                <option value="petugas">Mitra</option>
+                                <option value="pegawai">Pegawai Organik</option>
                                 <option value="admin">Administrator</option>
                             </select>
                         </div>
@@ -1253,7 +1253,7 @@
                 </div>
                 <h5 class="fw-bold mb-2 text-dark">Tutup Semua Akses Admin Pegawai?</h5>
                 <p class="text-muted small mb-4">
-                    Tindakan ini akan mencabut izin Administrator (Dual Role) dari <strong>seluruh akun pegawai</strong> secara serentak. Pegawai yang bersangkutan hanya akan memiliki akses sebagai Pegawai/PML biasa dan tidak dapat beralih ke Mode Admin sampai izin dibuka kembali.
+                    Tindakan ini akan mencabut izin Administrator (Dual Role) dari <strong>seluruh akun pegawai</strong> secara serentak. Pegawai yang bersangkutan hanya akan memiliki akses sebagai Pegawai Organik biasa dan tidak dapat beralih ke Mode Admin sampai izin dibuka kembali.
                 </p>
                 <form method="POST" action="{{ route('admin.users.revoke-all-pegawai-admin') }}">
                     @csrf
@@ -1336,7 +1336,7 @@
                         </div>
                     </div>
                     <div class="form-text mt-2 text-muted small">
-                        <i class="bi bi-info-circle me-1"></i> Pegawai yang dicentang akan dapat beralih ke Mode Administrator. Pegawai yang tidak dicentang akan tetap sebagai Pegawai / PML biasa.
+                        <i class="bi bi-info-circle me-1"></i> Pegawai yang dicentang akan dapat beralih ke Mode Administrator. Pegawai yang tidak dicentang akan tetap sebagai Pegawai Organik biasa.
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">

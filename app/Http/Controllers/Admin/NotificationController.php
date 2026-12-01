@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AdminNotification;
 use App\Models\OfficerReport;
+use App\Models\RespondentRejection;
 use Illuminate\Http\Request;
 
 class NotificationController extends Controller
@@ -14,6 +15,7 @@ class NotificationController extends Controller
         $unreadCount = AdminNotification::unread()->count();
         $pendingCount = OfficerReport::whereIn('status', ['submitted', 'reviewing'])->count();
         $draftCount = OfficerReport::where('status', 'draft')->count();
+        $pendingRejectionsCount = RespondentRejection::where('status', RespondentRejection::STATUS_PENDING)->count();
 
         $notifications = AdminNotification::with(['officer', 'report'])
             ->latest()
@@ -43,6 +45,7 @@ class NotificationController extends Controller
             'unread_count' => $unreadCount,
             'pending_count' => $pendingCount,
             'draft_count' => $draftCount,
+            'pending_rejections_count' => $pendingRejectionsCount,
             'notifications' => $notifications,
         ]);
     }

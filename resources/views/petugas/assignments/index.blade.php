@@ -235,8 +235,17 @@
                 </div>
 
                 <div class="bg-light rounded-3 p-3 mb-3 border" style="background: #F8FAFC !important;">
-                    <div class="fw-bold small text-secondary mb-1 d-flex align-items-center gap-1.5" style="font-size: 0.76rem;">
-                        <i class="bi bi-bullseye text-primary"></i> MANDAT TUGAS SPESIFIK ANDA:
+                    @php
+                        $taskTypeMeta = \App\Models\AssignmentOfficer::memberTypeBadgeMeta($task->resolved_member_type);
+                    @endphp
+                    <div class="fw-bold small text-secondary mb-1.5 d-flex flex-wrap align-items-center justify-content-between gap-2" style="font-size: 0.76rem;">
+                        <span><i class="bi bi-bullseye text-primary"></i> MANDAT TUGAS SPESIFIK ANDA:</span>
+                        <div class="d-flex flex-wrap align-items-center gap-1.5">
+                            <span class="badge {{ $taskTypeMeta['badge_class'] }} rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.69rem; {{ $taskTypeMeta['badge_style'] }}">
+                                <i class="bi {{ $taskTypeMeta['icon'] }} me-1"></i>{{ $taskTypeMeta['label'] }}
+                            </span>
+                            @include('partials._assignment_role_badges', ['roles' => $task->roles_list])
+                        </div>
                     </div>
                     <div class="text-dark small fw-medium" style="font-size: 0.85rem;">
                         {{ $task->specific_task ?? 'Laksanakan pendataan dan serah terima dokumen dengan responden sesuai target wilayah.' }}

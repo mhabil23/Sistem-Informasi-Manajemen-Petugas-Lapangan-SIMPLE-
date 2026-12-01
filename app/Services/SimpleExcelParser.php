@@ -342,16 +342,18 @@ class SimpleExcelParser
         }
 
         if ($headerRowIdx === -1) {
-            // Default mapping assuming columns A..G as in the BPS SPKRT template:
-            // A: ID SOBAT, B: Nama, C: Nama Kegiatan, D: Pembebanan Anggaran, E: Penugasan, F: Wilayah Tugas, G: Nama Kepala Keluarga Sampel
+            // Default mapping assuming standard columns:
+            // A: NO / ID SOBAT, B: Nama Petugas, C: Status, D: Role, E: Wilayah Asal, F: Wilayah Tugas, G: Nama Kegiatan, H: Pembebanan Anggaran, I: Nama Sampel
             $headerMap = [
                 'A' => 'id_sobat',
                 'B' => 'nama_petugas',
-                'C' => 'nama_kegiatan',
-                'D' => 'pembebanan_anggaran',
-                'E' => 'penugasan',
+                'C' => 'status',
+                'D' => 'role',
+                'E' => 'wilayah_asal',
                 'F' => 'wilayah_tugas',
-                'G' => 'nama_sampel',
+                'G' => 'nama_kegiatan',
+                'H' => 'pembebanan_anggaran',
+                'I' => 'nama_sampel',
             ];
             $dataRows = $rawRows;
         } else {
@@ -364,10 +366,13 @@ class SimpleExcelParser
             $entry = [
                 'id_sobat' => '',
                 'nama_petugas' => '',
+                'status' => '',
+                'role' => '',
+                'wilayah_asal' => '',
+                'wilayah_tugas' => '',
                 'nama_kegiatan' => '',
                 'pembebanan_anggaran' => '',
-                'penugasan' => 'Petugas Pendataan Lapangan',
-                'wilayah_tugas' => '',
+                'penugasan' => '',
                 'nama_sampel' => '',
                 'jenis_kelamin' => '',
                 'kelas' => '',
@@ -378,6 +383,22 @@ class SimpleExcelParser
                 if (isset($row[$col])) {
                     $entry[$field] = $row[$col];
                 }
+            }
+
+            // Synchronize role and penugasan
+            if (empty($entry['role']) && !empty($entry['penugasan'])) {
+                $entry['role'] = $entry['penugasan'];
+            }
+            if (empty($entry['penugasan']) && !empty($entry['role'])) {
+                $entry['penugasan'] = $entry['role'];
+            }
+            if (empty($entry['penugasan'])) {
+                $entry['penugasan'] = 'Petugas Pendataan Lapangan';
+            }
+
+            // Fallback for wilayah
+            if (empty($entry['wilayah_tugas']) && !empty($entry['wilayah_asal'])) {
+                $entry['wilayah_tugas'] = $entry['wilayah_asal'];
             }
 
             // Only add if at least nama_kegiatan OR nama_petugas OR nama_sampel is not empty
@@ -406,11 +427,36 @@ class SimpleExcelParser
             return 'pembebanan_anggaran';
         }
 
+        // Status (Mitra / Organik)
+        if ($cleanText === 'status' || str_contains($cleanText, 'statuskeanggotaan') || str_contains($cleanText, 'keanggotaan') || str_contains($cleanText, 'statuspetugas')) {
+            return 'status';
+        }
+
+        // Role (PPL, PML, Pengawas Kab.)
+        if ($cleanText === 'role' || str_contains($cleanText, 'peran') || str_contains($cleanText, 'tugasspesifik') || str_contains($cleanText, 'rolespesifik')) {
+            return 'role';
+        }
+
+        // Wilayah Asal (must check before generic wilayah/kecamatan)
+        if (str_contains($cleanText, 'asal') || str_contains($cleanText, 'domisili')) {
+            return 'wilayah_asal';
+        }
+
+        // Wilayah Tugas
+        if (str_contains($cleanText, 'tugas') && (str_contains($cleanText, 'wilayah') || str_contains($cleanText, 'kecamatan') || str_contains($cleanText, 'lokasi'))) {
+            return 'wilayah_tugas';
+        }
+        if (str_contains($cleanText, 'tujuan') || str_contains($cleanText, 'penugasanwilayah')) {
+            return 'wilayah_tugas';
+        }
+
+        // Generic wilayah/kecamatan/lokasi -> default to wilayah_tugas
         if (str_contains($cleanText, 'wilayah') || str_contains($cleanText, 'kecamatan') || str_contains($cleanText, 'lokasi')) {
             return 'wilayah_tugas';
         }
 
-        if (str_contains($cleanText, 'penugasan') || $cleanText === 'tugas' || str_contains($cleanText, 'peran') || str_contains($cleanText, 'jabatan')) {
+        // Penugasan
+        if (str_contains($cleanText, 'penugasan') || $cleanText === 'tugas' || str_contains($cleanText, 'jabatan')) {
             return 'penugasan';
         }
 
@@ -440,7 +486,7 @@ class SimpleExcelParser
     /**
      * Helper to convert 0-based index to Excel column letter (0 => A, 1 => B, 26 => AA, etc.)
      */
-    protected function indexToColumnLetter(int $index): string
+    public function indexToColumnLetter(int $index): string
     {
         $letters = '';
         while ($index >= 0) {

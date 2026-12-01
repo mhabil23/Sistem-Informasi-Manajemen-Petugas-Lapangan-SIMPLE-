@@ -393,7 +393,18 @@
                         </td>
                         <td class="text-center">
                             <div class="d-flex flex-column align-items-center gap-1">
-                                {!! $resp->progress_status_badge !!}
+                                @if(!$resp->is_active || ($resp->latestRejection && $resp->latestRejection->status === 'approved'))
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold" style="font-size: 0.68rem;" title="{{ $resp->inactive_notes ?: 'Penolakan disetujui Admin' }}">
+                                        <i class="bi bi-x-circle me-1"></i>Nonaktif (Menolak)
+                                    </span>
+                                @elseif($resp->latestRejection && $resp->latestRejection->status === 'pending')
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2.5 py-1 fw-semibold" style="font-size: 0.68rem;" title="Menunggu verifikasi Admin">
+                                        <i class="bi bi-hourglass-split me-1"></i>Pending ACC
+                                    </span>
+                                @else
+                                    {!! $resp->progress_status_badge !!}
+                                @endif
+
                                 @if($resp->basts->isNotEmpty())
                                     <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5" style="font-size: 0.65rem;">
                                         <i class="bi bi-file-earmark-check-fill me-0.5"></i> {{ $resp->basts->count() }} BAST
@@ -411,13 +422,36 @@
                                         onclick="openEditMyRespondentModal({{ json_encode($resp) }})">
                                     <i class="bi bi-pencil-square"></i>
                                 </button>
-                                <!-- Shortcut Tanda Terima Responden -->
-                                <a href="{{ route('petugas.basts.respondents.index') }}" 
-                                   class="btn btn-outline-success bento-action-btn" 
-                                   title="Buka / Terbitkan Tanda Terima" 
-                                   data-bs-toggle="tooltip">
-                                    <i class="bi bi-file-earmark-check"></i>
-                                </a>
+
+                                @if($resp->latestRejection)
+                                    <!-- Shortcut Unduh / Preview Surat Penolakan PDF -->
+                                    <a href="{{ route('petugas.respondents.rejections.preview', $resp->latestRejection) }}" 
+                                       target="_blank"
+                                       class="btn btn-outline-danger bento-action-btn" 
+                                       title="Lihat PDF Surat Pernyataan Menolak" 
+                                       data-bs-toggle="tooltip">
+                                        <i class="bi bi-file-earmark-pdf"></i>
+                                    </a>
+                                @elseif($resp->is_active)
+                                    <!-- Tombol Laporkan Responden Menolak (Alur B) -->
+                                    <button type="button" 
+                                            class="btn btn-outline-danger bento-action-btn" 
+                                            title="Laporkan Responden Menolak (Pernyataan + TTD)" 
+                                            data-bs-toggle="tooltip"
+                                            onclick="openRejectRespondentModal({{ json_encode($resp) }})">
+                                        <i class="bi bi-person-x"></i>
+                                    </button>
+                                @endif
+
+                                @if($resp->is_active)
+                                    <!-- Shortcut Tanda Terima Responden -->
+                                    <a href="{{ route('petugas.basts.respondents.index') }}" 
+                                       class="btn btn-outline-success bento-action-btn" 
+                                       title="Buka / Terbitkan Tanda Terima" 
+                                       data-bs-toggle="tooltip">
+                                        <i class="bi bi-file-earmark-check"></i>
+                                    </a>
+                                @endif
                             </div>
                         </td>
                     </tr>
@@ -496,15 +530,35 @@
                     <span class="text-muted small" style="font-size: 0.72rem;">
                         <i class="bi bi-calendar me-1"></i> {{ $resp->input_date->format('d/m/Y') }}
                     </span>
-                    <div class="d-flex align-items-center gap-1.5">
-                        {!! $resp->progress_status_badge !!}
-                        @if($resp->basts->isNotEmpty())
-                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;">
-                                <i class="bi bi-check2-circle me-1"></i> {{ $resp->basts->count() }} BAST Terbit
+                    <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                        @if(!$resp->is_active || ($resp->latestRejection && $resp->latestRejection->status === 'approved'))
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-0.5 fw-semibold" style="font-size: 0.68rem;" title="{{ $resp->inactive_notes ?: 'Penolakan disetujui Admin' }}">
+                                <i class="bi bi-x-circle me-1"></i>Nonaktif (Menolak)
+                            </span>
+                        @elseif($resp->latestRejection && $resp->latestRejection->status === 'pending')
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.68rem;" title="Menunggu verifikasi Admin">
+                                <i class="bi bi-hourglass-split me-1"></i>Pending ACC
                             </span>
                         @else
-                            <a href="{{ route('petugas.basts.respondents.index') }}" class="btn btn-xs btn-outline-primary rounded-pill px-2.5 py-1" style="font-size: 0.72rem;">
-                                <i class="bi bi-file-earmark-plus me-1"></i> Buat BAST
+                            {!! $resp->progress_status_badge !!}
+                        @endif
+
+                        @if($resp->latestRejection)
+                            <a href="{{ route('petugas.respondents.rejections.preview', $resp->latestRejection) }}" target="_blank" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5" style="font-size: 0.68rem;">
+                                <i class="bi bi-file-earmark-pdf me-0.5"></i> PDF Penolakan
+                            </a>
+                        @elseif($resp->is_active)
+                            <button type="button" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5" style="font-size: 0.68rem;" onclick="openRejectRespondentModal({{ json_encode($resp) }})">
+                                <i class="bi bi-person-x me-0.5"></i> Menolak
+                            </button>
+                        @endif
+                        @if($resp->basts->isNotEmpty())
+                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;">
+                                <i class="bi bi-check2-circle me-1"></i> {{ $resp->basts->count() }} BAST
+                            </span>
+                        @elseif($resp->is_active)
+                            <a href="{{ route('petugas.basts.respondents.index') }}" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0.5" style="font-size: 0.68rem;">
+                                <i class="bi bi-file-earmark-plus me-0.5"></i> BAST
                             </a>
                         @endif
                     </div>
@@ -626,7 +680,7 @@
                     </div>
 
                     <!-- Baris 5: Tujuan Kegiatan & Tanggal Input -->
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-8">
                             <label class="form-label small fw-semibold text-secondary" style="font-size: 0.78rem;">TUJUAN KEGIATAN <span class="text-danger">*</span></label>
                             <input type="text" id="my_edit_purpose" name="purpose" class="form-control" style="font-size: 0.85rem;" required>
@@ -636,11 +690,160 @@
                             <input type="date" id="my_edit_date" name="input_date" class="form-control" style="font-size: 0.85rem;" required>
                         </div>
                     </div>
+
+                    <!-- Baris 6: Status Pendataan Lapangan -->
+                    <div class="pt-3 border-top">
+                        <label class="form-label small fw-bold text-dark" style="font-size: 0.78rem;">
+                            <i class="bi bi-clock-history text-primary me-1"></i> STATUS PENDATAAN LAPANGAN
+                        </label>
+                        <select id="my_edit_progress_status" name="progress_status" class="form-select" style="font-size: 0.85rem;">
+                            <option value="belum_didata">⏳ Belum Didata (Belum Dikunjungi / Default)</option>
+                            <option value="sedang_didata">🔄 Sedang Didata (Kunjungan Tertunda / Proses Pencacahan)</option>
+                            <option value="selesai" id="opt_selesai_disabled" disabled>✅ Selesai Didata (Ditetapkan via Dokumen BAST)</option>
+                        </select>
+                        <div class="form-text text-muted" style="font-size: 0.72rem;">
+                            Pilih <strong>Sedang Didata</strong> jika responden sudah ditemui namun wawancara tertunda atau perlu janji temu ulang.
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer bg-light border-top py-2 px-3">
                     <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
                     <button type="submit" class="btn-bps-orange rounded-pill px-4">
                         <i class="bi bi-check2-circle"></i> Simpan Perubahan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ==============================================================
+     MODAL SURAT PERNYATAAN PENOLAKAN RESPONDEN (PETUGAS - ALUR B)
+     ============================================================== -->
+<div class="modal fade" id="rejectRespondentModal" tabindex="-1" aria-labelledby="rejectRespondentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-danger" style="width: 34px; height: 34px;">
+                        <i class="bi bi-file-earmark-x-fill fs-5"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="rejectRespondentModalLabel">
+                            Surat Pernyataan Penolakan Responden (BPS)
+                        </h6>
+                        <span class="text-muted" style="font-size: 0.72rem;">Dokumen resmi penolakan sensus/survei &amp; tanda tangan digital</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="rejectRespondentForm" method="POST">
+                @csrf
+                <div class="modal-body p-4">
+                    <!-- Info Responden -->
+                    <div class="alert alert-light border rounded-3 p-3 mb-3" style="font-size: 0.8rem;">
+                        <div class="row g-2">
+                            <div class="col-sm-6">
+                                <span class="text-muted small d-block">Kepala Keluarga (KRT):</span>
+                                <strong class="text-dark" id="rej_resp_name">-</strong>
+                            </div>
+                            <div class="col-sm-6">
+                                <span class="text-muted small d-block">Kegiatan Sensus / Survei:</span>
+                                <strong class="text-dark" id="rej_resp_assignment">-</strong>
+                            </div>
+                            <div class="col-12 mt-1">
+                                <span class="text-muted small d-block">Alamat / Wilayah:</span>
+                                <span class="text-secondary" id="rej_resp_address">-</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                TANGGAL PENOLAKAN LAPANGAN <span class="text-danger">*</span>
+                            </label>
+                            <input type="date" name="rejection_date" class="form-control" value="{{ now()->toDateString() }}" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                ALASAN PENOLAKAN <span class="text-danger">*</span>
+                            </label>
+                            <select name="reason" class="form-select" required>
+                                <option value="Menolak Memberikan Keterangan" selected>Menolak Memberikan Keterangan / Informasi Apapun</option>
+                                <option value="Menolak Dikunjungi">Menolak Menerima Kunjungan Petugas Lapangan</option>
+                                <option value="Tidak Bersedia Menandatangani Kuesioner">Tidak Bersedia Mengisi / Menandatangani Dokumen Sensus</option>
+                                <option value="Pindah Domisili Tanpa Info">Responden Pindah Domisili Keluar Wilayah Tugas</option>
+                                <option value="Lainnya">Alasan Khusus Lainnya</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">URAIAN KRONOLOGI PENOLAKAN LAPANGAN</label>
+                        <textarea name="notes" class="form-control" rows="2" placeholder="Tuliskan kronologi penolakan secara jelas (misal: Pada kunjungan kedua tgl 2 Januari, responden menyatakan tidak bersedia karena sibuk panen...)"></textarea>
+                    </div>
+
+                    <!-- Pilihan Penandatangan -->
+                    <div class="p-3 rounded-3 border bg-light mb-3">
+                        <label class="form-label small fw-bold text-dark mb-2">
+                            <i class="bi bi-pen-fill text-primary me-1"></i> METODE PENANDATANGANAN PERNYATAAN <span class="text-danger">*</span>
+                        </label>
+                        <div class="d-flex flex-wrap gap-3 mb-2">
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="signer_type" id="signer_resp" value="respondent" checked onchange="toggleSignerType('respondent')">
+                                <label class="form-check-label small fw-semibold text-dark" for="signer_resp">
+                                    Responden Menandatangani Langsung di Layar
+                                </label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="signer_type" id="signer_wit" value="witness" onchange="toggleSignerType('witness')">
+                                <label class="form-check-label small fw-semibold text-danger" for="signer_wit">
+                                    Responden Menolak TTD (Ditandatangani Saksi Aparat RT/Kadus)
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Field Saksi jika responden menolak TTD -->
+                        <div id="witness_fields_group" class="row g-2 mt-2 pt-2 border-top" style="display: none;">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">NAMA LENGKAP APARAT / SAKSI <span class="text-danger">*</span></label>
+                                <input type="text" name="witness_name" id="rej_witness_name" class="form-control form-control-sm" placeholder="Contoh: Suwandi (Ketua RT 02)">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">JABATAN / HUBUNGAN SAKSI</label>
+                                <input type="text" name="witness_position" id="rej_witness_position" class="form-control form-control-sm" placeholder="Contoh: Ketua RT 02 / Tokoh Masyarakat">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Canvas Tanda Tangan Digital -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1.5">
+                            <label class="form-label small fw-bold text-dark mb-0">
+                                <i class="bi bi-vector-pen text-primary me-1"></i> TANDA TANGAN DIGITAL DI LAYAR (KANVAS TTD) <span class="text-danger">*</span>
+                            </label>
+                            <button type="button" class="btn btn-sm btn-outline-secondary py-0.5 px-2 rounded-pill" style="font-size: 0.72rem;" onclick="clearRejectCanvas()">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Hapus / Ulangi TTD
+                            </button>
+                        </div>
+                        <div class="border rounded-3 bg-white p-1" style="box-shadow: inset 0 2px 4px rgba(0,0,0,0.04);">
+                            <canvas id="rejectSignatureCanvas" height="150" style="width: 100%; border-radius: 8px; cursor: crosshair; touch-action: none; background: #FAFBFD; border: 1px dashed #CBD5E1;"></canvas>
+                        </div>
+                        <input type="hidden" name="signature_data" id="reject_signature_data">
+                        <div class="form-text small mt-1" style="font-size: 0.72rem;">
+                            <i class="bi bi-info-circle me-1"></i> Responden atau saksi membubuhkan tanda tangan langsung menggunakan jari di layar sentuh HP.
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info border-0 rounded-3 p-2.5 mb-0" style="font-size: 0.74rem;">
+                        <i class="bi bi-shield-check text-primary me-1"></i> Setelah formulir ini dikirim, sistem akan meng-generate berkas PDF resmi dan mengirimkannya ke Administrator BPS untuk diverifikasi dan di-ACC.
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
+                    <button type="submit" class="btn btn-danger rounded-pill px-3.5 py-1.5 fw-bold" style="font-size: 0.82rem;">
+                        <i class="bi bi-send-check-fill me-1"></i> Kirim Surat Pernyataan Menolak
                     </button>
                 </div>
             </form>
@@ -674,8 +877,139 @@
         document.getElementById('my_edit_purpose').value = resp.purpose || '';
         document.getElementById('my_edit_date').value = resp.input_date ? resp.input_date.substring(0, 10) : '';
 
+        const progStatus = resp.progress_status || 'belum_didata';
+        const progSelect = document.getElementById('my_edit_progress_status');
+        if (progSelect) {
+            const optSelesai = document.getElementById('opt_selesai_disabled');
+            if (optSelesai) {
+                optSelesai.disabled = (progStatus !== 'selesai');
+            }
+            progSelect.value = progStatus;
+        }
+
         const modal = new bootstrap.Modal(document.getElementById('editMyRespondentModal'));
         modal.show();
+    }
+
+    // Modal & Canvas Logic for Responden Menolak (Alur B)
+    let rejectCanvas = null;
+    let rejectCtx = null;
+    let isDrawingReject = false;
+    let hasDrawnReject = false;
+
+    function initRejectCanvas() {
+        rejectCanvas = document.getElementById('rejectSignatureCanvas');
+        if (!rejectCanvas) return;
+        rejectCtx = rejectCanvas.getContext('2d');
+
+        function resizeCanvas() {
+            const rect = rejectCanvas.getBoundingClientRect();
+            if (rect.width > 0 && rect.width !== rejectCanvas.width) {
+                const temp = rejectCanvas.toDataURL();
+                rejectCanvas.width = rect.width;
+                rejectCanvas.height = 150;
+                rejectCtx.lineWidth = 2.5;
+                rejectCtx.lineCap = 'round';
+                rejectCtx.strokeStyle = '#0d2142';
+                if (hasDrawnReject) {
+                    const img = new Image();
+                    img.onload = () => rejectCtx.drawImage(img, 0, 0);
+                    img.src = temp;
+                }
+            } else {
+                rejectCtx.lineWidth = 2.5;
+                rejectCtx.lineCap = 'round';
+                rejectCtx.strokeStyle = '#0d2142';
+            }
+        }
+
+        setTimeout(resizeCanvas, 300);
+
+        function getCoords(e) {
+            const rect = rejectCanvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function start(e) {
+            isDrawingReject = true;
+            hasDrawnReject = true;
+            const pos = getCoords(e);
+            rejectCtx.beginPath();
+            rejectCtx.moveTo(pos.x, pos.y);
+            if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+        }
+
+        function draw(e) {
+            if (!isDrawingReject) return;
+            const pos = getCoords(e);
+            rejectCtx.lineTo(pos.x, pos.y);
+            rejectCtx.stroke();
+            if (e.cancelable && e.type.startsWith('touch')) e.preventDefault();
+        }
+
+        function stop() {
+            if (!isDrawingReject) return;
+            isDrawingReject = false;
+            rejectCtx.closePath();
+            const input = document.getElementById('reject_signature_data');
+            if (input && hasDrawnReject) {
+                input.value = rejectCanvas.toDataURL('image/png');
+            }
+        }
+
+        rejectCanvas.addEventListener('mousedown', start);
+        rejectCanvas.addEventListener('mousemove', draw);
+        rejectCanvas.addEventListener('mouseup', stop);
+        rejectCanvas.addEventListener('mouseleave', stop);
+
+        rejectCanvas.addEventListener('touchstart', start, { passive: false });
+        rejectCanvas.addEventListener('touchmove', draw, { passive: false });
+        rejectCanvas.addEventListener('touchend', stop);
+    }
+
+    function clearRejectCanvas() {
+        if (rejectCanvas && rejectCtx) {
+            rejectCtx.clearRect(0, 0, rejectCanvas.width, rejectCanvas.height);
+            hasDrawnReject = false;
+            const input = document.getElementById('reject_signature_data');
+            if (input) input.value = '';
+        }
+    }
+
+    function toggleSignerType(type) {
+        const witnessGroup = document.getElementById('witness_fields_group');
+        const witnessInput = document.getElementById('rej_witness_name');
+        if (witnessGroup) {
+            witnessGroup.style.display = type === 'witness' ? 'flex' : 'none';
+        }
+        if (witnessInput) {
+            witnessInput.required = type === 'witness';
+        }
+    }
+
+    function openRejectRespondentModal(resp) {
+        document.getElementById('rejectRespondentForm').action = '/petugas/respondents/' + resp.id + '/reject';
+        document.getElementById('rej_resp_name').innerText = resp.family_head_name || resp.name || '-';
+        document.getElementById('rej_resp_assignment').innerText = resp.assignment ? resp.assignment.title : '-';
+        document.getElementById('rej_resp_address').innerText = (resp.address || '-') + (resp.district ? ' (' + resp.district + ')' : '');
+
+        clearRejectCanvas();
+        toggleSignerType('respondent');
+        const radioResp = document.getElementById('signer_resp');
+        if (radioResp) radioResp.checked = true;
+
+        const modalEl = document.getElementById('rejectRespondentModal');
+        const modal = new bootstrap.Modal(modalEl);
+        modal.show();
+
+        modalEl.addEventListener('shown.bs.modal', function () {
+            initRejectCanvas();
+        }, { once: true });
     }
 </script>
 @endpush

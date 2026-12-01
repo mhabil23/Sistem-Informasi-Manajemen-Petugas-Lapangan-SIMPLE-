@@ -6,6 +6,7 @@ use App\Models\Assignment;
 use App\Models\Respondent;
 use App\Models\RespondentBast;
 use App\Models\OfficerBast;
+use App\Models\SpkrtPeriod;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -45,6 +46,14 @@ class RespondentAndBastTest extends TestCase
             'end_date' => now()->addDays(14)->toDateString(),
             'location' => 'Kabupaten Malang',
             'status' => 'ongoing',
+            'created_by' => $this->admin->id,
+        ]);
+
+        SpkrtPeriod::create([
+            'activity_name' => 'Pendataan SPKRT Aktif',
+            'start_date' => now()->subDays(5)->toDateString(),
+            'end_date' => now()->addDays(20)->toDateString(),
+            'is_active' => true,
             'created_by' => $this->admin->id,
         ]);
     }
@@ -473,5 +482,241 @@ class RespondentAndBastTest extends TestCase
         $this->assertStringContainsString('30 Dokumen', $html);
         $this->assertStringContainsString('PIHAK PERTAMA', $html);
         $this->assertStringContainsString('PIHAK KEDUA', $html);
+    }
+
+    public function test_admin_can_deactivate_and_activate_respondent_sample()
+    {
+        $respondent = Respondent::create([
+            'name' => 'KRT Menolak Contoh',
+            'family_head_name' => 'KRT Menolak Contoh',
+            'address' => 'Desa Lasusua RT 01',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Pendataan Sampel',
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'input_date' => now()->toDateString(),
+            'is_active' => true,
+        ]);
+
+        // 1. Deactivate (Menolak)
+        $responseDeactivate = $this->actingAs($this->admin)->post(route('admin.respondents.deactivate', $respondent), [
+            'inactive_reason' => 'Menolak',
+            'inactive_notes' => 'Responden menolak saat dikunjungi petugas',
+        ]);
+        $responseDeactivate->assertSessionHas('success');
+
+        $respondent->refresh();
+        $this->assertFalse($respondent->is_active);
+        $this->assertEquals('Menolak', $respondent->inactive_reason);
+        $this->assertEquals('Responden menolak saat dikunjungi petugas', $respondent->inactive_notes);
+
+        // 2. Filter inactive on index
+        $responseFilterInactive = $this->actingAs($this->admin)->get(route('admin.respondents.index', ['sample_status' => 'inactive']));
+        $responseFilterInactive->assertStatus(200);
+        $responseFilterInactive->assertSee('KRT Menolak Contoh');
+        $responseFilterInactive->assertSee('Nonaktif');
+
+        // 3. Filter active on index should NOT show this respondent
+        $responseFilterActive = $this->actingAs($this->admin)->get(route('admin.respondents.index', ['sample_status' => 'active']));
+        $responseFilterActive->assertStatus(200);
+        $responseFilterActive->assertDontSee('KRT Menolak Contoh');
+
+        // 4. Activate again
+        $responseActivate = $this->actingAs($this->admin)->post(route('admin.respondents.activate', $respondent));
+        $responseActivate->assertSessionHas('success');
+
+        $respondent->refresh();
+        $this->assertTrue($respondent->is_active);
+        $this->assertNull($respondent->inactive_reason);
+    }
+
+    public function test_alur_b_petugas_submits_rejection_with_signature_and_admin_approve_automatically_deactivates_old_sample()
+    {
+        $respondent = Respondent::create([
+            'name' => 'Wina Responden',
+            'family_head_name' => 'Wina Responden',
+            'address' => 'Jl. Poros Lasusua No. 45',
+            'district' => 'Lasusua',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Pendataan Sensus SPKRT',
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'input_date' => now()->toDateString(),
+            'is_active' => true,
+            'progress_status' => 'belum_didata',
+        ]);
+
+        $fakeBase64Signature = 'data:image/png;base64,' . base64_encode('fake-png-signature-data');
+
+        // 1. Petugas (Pak Abdul Muis) mengajukan penolakan dengan Canvas TTD
+        $responseSubmit = $this->actingAs($this->petugas)->post(route('petugas.respondents.reject', $respondent), [
+            'rejection_date' => '2026-01-02',
+            'reason' => 'Menolak Memberikan Keterangan',
+            'notes' => 'Responden Wina menolak saat dikunjungi tanggal 2 Januari karena menolak memberikan data keuangan',
+            'signer_type' => 'respondent',
+            'signature_data' => $fakeBase64Signature,
+        ]);
+
+        $responseSubmit->assertRedirect(route('petugas.respondents.index'));
+        $responseSubmit->assertSessionHas('success');
+
+        $this->assertDatabaseHas('respondent_rejections', [
+            'respondent_id' => $respondent->id,
+            'officer_id' => $this->petugas->id,
+            'status' => 'pending',
+            'reason' => 'Menolak Memberikan Keterangan',
+        ]);
+
+        $rejection = \App\Models\RespondentRejection::where('respondent_id', $respondent->id)->first();
+        $this->assertNotNull($rejection);
+        $this->assertNotNull($rejection->signature_path);
+
+        // 2. Petugas & Admin dapat preview / download PDF Surat Pernyataan Menolak
+        $responsePdf = $this->actingAs($this->petugas)->get(route('petugas.respondents.rejections.preview', $rejection));
+        $responsePdf->assertStatus(200);
+        $responsePdf->assertHeader('Content-Type', 'application/pdf');
+
+        // 3. Admin membuka halaman verifikasi penolakan
+        $responseAdminIndex = $this->actingAs($this->admin)->get(route('admin.respondents.rejections.index'));
+        $responseAdminIndex->assertStatus(200);
+        $responseAdminIndex->assertSee('Wina Responden');
+        $responseAdminIndex->assertSee('Menolak Memberikan Keterangan');
+
+        // 4. Admin meng-ACC pengajuan penolakan
+        $responseApprove = $this->actingAs($this->admin)->patch(route('admin.respondents.rejections.approve', $rejection), [
+            'admin_notes' => 'Penolakan sah diverifikasi sesuai bukti TTD',
+        ]);
+        $responseApprove->assertSessionHas('success');
+
+        // Verifikasi otomatisasi: Sampel lama Wina HARUS OTOMATIS BERUBAH MENJADI NONAKTIF!
+        $respondent->refresh();
+        $rejection->refresh();
+
+        $this->assertEquals('approved', $rejection->status);
+        $this->assertEquals($this->admin->id, $rejection->approved_by);
+        $this->assertFalse($respondent->is_active, 'Sampel lama Wina wajib otomatis NONAKTIF setelah di-ACC Admin.');
+        $this->assertEquals('Menolak Memberikan Keterangan', $respondent->inactive_reason);
+        $this->assertStringContainsString('Penolakan disetujui Admin', $respondent->inactive_notes);
+
+        // 5. Admin menambahkan Sampel Pengganti yang baru untuk Petugas
+        $responseReplacement = $this->actingAs($this->admin)->post(route('admin.respondents.rejections.replacement', $rejection), [
+            'name' => 'Sampel Pengganti Wina',
+            'address' => 'Jl. Poros Lasusua No. 46 (Tetangga Pengganti)',
+            'district' => 'Lasusua',
+            'agency' => 'Rumah Tangga',
+            'input_date' => now()->toDateString(),
+        ]);
+        $responseReplacement->assertSessionHas('success');
+
+        $this->assertDatabaseHas('respondents', [
+            'name' => 'Sampel Pengganti Wina',
+            'is_active' => true,
+            'replacement_for_id' => $respondent->id,
+            'officer_id' => $this->petugas->id,
+        ]);
+    }
+
+    public function test_option_2_field_progress_shows_pending_rejections_and_detail_endpoint_returns_respondents_with_input_date_and_status()
+    {
+        // 1. Buat responden untuk petugas
+        $respondent = Respondent::create([
+            'name' => 'Wina Marlina',
+            'family_head_name' => 'Wina Marlina',
+            'address' => 'Desa Ponggiha RT 02, Lasusua',
+            'district' => 'Lasusua',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Pendataan Lapangan',
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'input_date' => '2026-01-02',
+            'is_active' => true,
+            'progress_status' => 'belum_didata',
+        ]);
+
+        // 2. Petugas mengajukan penolakan responden dengan TTD
+        $fakeSignature = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+        $this->actingAs($this->petugas)->post(route('petugas.respondents.reject', $respondent), [
+            'reason' => 'Menolak Memberikan Keterangan',
+            'notes' => 'Responden menolak diwawancarai.',
+            'signer_type' => 'respondent',
+            'signature' => $fakeSignature,
+            'rejection_date' => '2026-01-02',
+        ]);
+
+        // 3. Admin membuka menu Progres Pendataan Lapangan
+        $responseField = $this->actingAs($this->admin)->get(route('admin.progress.field'));
+        $responseField->assertOk();
+        $responseField->assertViewHas('pendingRejections');
+        $responseField->assertSee('Penolakan Responden Baru!');
+        $responseField->assertSee('Wina Marlina');
+
+        // 4. Admin mengklik Detail Responden Petugas (AJAX endpoint)
+        $responseAjax = $this->actingAs($this->admin)->get(route('admin.progress.field.officer-respondents', $this->petugas));
+        $responseAjax->assertOk();
+        $responseAjax->assertJsonStructure([
+            'success',
+            'officer' => ['id', 'name', 'role'],
+            'total',
+            'counts' => ['total', 'completed', 'in_progress', 'pending', 'rejected_pending'],
+            'respondents' => [
+                '*' => [
+                    'id',
+                    'name',
+                    'family_head_name',
+                    'address',
+                    'district',
+                    'input_date',
+                    'status_key',
+                    'status_label',
+                    'status_badge',
+                    'rejection' => [
+                        'id',
+                        'rejection_number',
+                        'reason',
+                        'status',
+                        'rejection_date',
+                        'preview_url',
+                        'approve_url',
+                    ],
+                ],
+            ],
+        ]);
+
+        $responseData = $responseAjax->json();
+        $this->assertEquals(1, $responseData['total']);
+        $this->assertEquals('02/01/2026', $responseData['respondents'][0]['input_date']);
+        $this->assertEquals('menolak_pending', $responseData['respondents'][0]['status_key']);
+        $this->assertEquals('Menolak Memberikan Keterangan', $responseData['respondents'][0]['rejection']['reason']);
+    }
+
+    public function test_petugas_can_update_respondent_progress_status_to_sedang_didata_when_visit_is_pending()
+    {
+        $respondent = Respondent::create([
+            'name' => 'Bapak Sudirman',
+            'family_head_name' => 'Bapak Sudirman',
+            'address' => 'Desa Lambai RT 01',
+            'district' => 'Lambai',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Pendataan Lapangan',
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'input_date' => now()->toDateString(),
+            'is_active' => true,
+            'progress_status' => 'belum_didata',
+        ]);
+
+        // Petugas mengedit responden dan menandai status "Sedang Didata" karena wawancara tertunda
+        $response = $this->actingAs($this->petugas)->put(route('petugas.respondents.update', $respondent), [
+            'name' => 'Bapak Sudirman',
+            'address' => 'Desa Lambai RT 01 (Janji Temu Sore)',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Pendataan Lapangan',
+            'input_date' => now()->toDateString(),
+            'progress_status' => 'sedang_didata',
+        ]);
+
+        $response->assertSessionHas('success');
+        $respondent->refresh();
+        $this->assertEquals('sedang_didata', $respondent->progress_status);
     }
 }

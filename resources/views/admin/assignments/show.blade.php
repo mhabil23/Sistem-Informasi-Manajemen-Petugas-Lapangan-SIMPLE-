@@ -5,7 +5,7 @@
 
 @section('breadcrumb')
     <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}" class="text-decoration-none">SIMPEL</a></li>
-    <li class="breadcrumb-item"><a href="{{ route('admin.assignments.index') }}" class="text-decoration-none">Kegiatan</a></li>
+    <li class="breadcrumb-item"><a href="{{ route('admin.assignments.index') }}" class="text-decoration-none">Survei &amp; Sensus</a></li>
     <li class="breadcrumb-item active" aria-current="page">Detail &amp; Pembagian Tugas</li>
 @endsection
 
@@ -127,6 +127,20 @@
 .bento-action-btn.btn-delete:hover {
     background: #FEF2F2;
     border-color: #FECACA;
+}
+.bento-action-btn.btn-deactivate {
+    color: #EA580C;
+}
+.bento-action-btn.btn-deactivate:hover {
+    background: #FFF7ED;
+    border-color: #FED7AA;
+}
+.bento-action-btn.btn-activate {
+    color: #16A34A;
+}
+.bento-action-btn.btn-activate:hover {
+    background: #F0FDF4;
+    border-color: #BBF7D0;
 }
 
 .user-avatar-circle {
@@ -289,6 +303,16 @@
                 </div>
             @endif
 
+            <div class="border-top pt-3 mb-3">
+                <div class="text-muted small mb-1.5 fw-bold">
+                    <i class="bi bi-diagram-3-fill text-primary me-1"></i> Skema Role Survei ({{ count($surveyRoles) }} Pilihan):
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @include('partials._assignment_role_badges', ['roles' => $surveyRoles])
+                    <span class="text-muted" style="font-size: 0.72rem;">&bull; Setiap anggota berstatus <strong>Mitra</strong> atau <strong>Organik</strong> dan dapat memegang role lapangan (PPL, PML, atau Pengawas).</span>
+                </div>
+            </div>
+
             <div class="border-top pt-3">
                 <div class="text-muted small mb-1 fw-bold">Uraian / Deskripsi Petunjuk Teknis:</div>
                 <p class="text-secondary small mb-0" style="white-space: pre-line; line-height: 1.6;">
@@ -381,10 +405,59 @@
             </div>
             <div>
                 <h6 class="fw-bold text-dark mb-0">Daftar Petugas &amp; Rincian Tugas</h6>
-                <span class="text-muted" id="officerCountText" style="font-size: 0.72rem;">Total {{ $assignment->assignmentOfficers->count() }} petugas ditugaskan pada kegiatan ini</span>
+                <div class="d-flex flex-wrap align-items-center gap-1.5 mt-0.5">
+                    <span class="text-muted" id="officerCountText" style="font-size: 0.72rem;">Total {{ $assignment->assignmentOfficers->count() }} petugas ditugaskan pada kegiatan ini</span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem;">
+                        {{ $activeOfficersCount }} Aktif
+                    </span>
+                    @if($inactiveOfficersCount > 0)
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem;">
+                            {{ $inactiveOfficersCount }} Tidak Aktif
+                        </span>
+                    @endif
+                    @foreach($memberTypeCounts as $mType => $mCount)
+                        @if($mCount > 0)
+                            @php $mMeta = \App\Models\AssignmentOfficer::memberTypeBadgeMeta($mType); @endphp
+                            <span class="badge {{ $mMeta['badge_class'] }} rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem; {{ $mMeta['badge_style'] }}">
+                                {{ $mCount }} {{ $mMeta['label'] }}
+                            </span>
+                        @endif
+                    @endforeach
+                    @foreach($roleCounts as $rKey => $rCount)
+                        @php $rMeta = \App\Models\AssignmentOfficer::roleBadgeMeta($rKey); @endphp
+                        <span class="badge {{ $rMeta['badge_class'] }} rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem; {{ $rMeta['badge_style'] }}" title="{{ $rMeta['full_label'] }}">
+                            {{ $rCount }} {{ $rMeta['short_label'] }}
+                        </span>
+                    @endforeach
+                </div>
             </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap ms-auto">
+            <!-- Filter Status Keanggotaan (Mitra / Organik) -->
+            <select id="filterOfficerMemberType" class="form-select form-select-sm rounded-pill" style="width: 135px; font-size: 0.78rem;" onchange="filterOfficerTable()">
+                <option value="">-- Semua Status --</option>
+                <option value="mitra">Mitra</option>
+                <option value="organik">Organik</option>
+            </select>
+
+            <!-- Filter Role (PPL / PML / Pengawas Kab.) -->
+            <select id="filterOfficerRole" class="form-select form-select-sm rounded-pill" style="width: 155px; font-size: 0.78rem;" onchange="filterOfficerTable()">
+                <option value="">-- Semua Role --</option>
+                @foreach($allRoleOptions as $roleKey => $roleDesc)
+                    @php $roleMeta = \App\Models\AssignmentOfficer::roleBadgeMeta($roleKey); @endphp
+                    @if(in_array($roleKey, $surveyRoles, true) || array_key_exists($roleKey, $roleCounts))
+                        <option value="{{ strtolower($roleKey) }}">{{ $roleMeta['short_label'] }}</option>
+                    @endif
+                @endforeach
+            </select>
+
+            <!-- Filter Keaktifan Petugas -->
+            <select id="filterOfficerActive" class="form-select form-select-sm rounded-pill" style="width: 130px; font-size: 0.78rem;" onchange="filterOfficerTable()">
+                <option value="">-- Keaktifan --</option>
+                <option value="active">Aktif</option>
+                <option value="inactive">Tidak Aktif</option>
+            </select>
+
             <!-- Filter Status Tugas -->
             <select id="filterOfficerStatus" class="form-select form-select-sm rounded-pill" style="width: 130px; font-size: 0.78rem;" onchange="filterOfficerTable()">
                 <option value="">-- Pilih Status --</option>
@@ -394,7 +467,7 @@
             </select>
 
             <!-- Filter Nama / Nomor HP Petugas -->
-            <div class="input-group input-group-sm" style="width: 220px;">
+            <div class="input-group input-group-sm" style="width: 185px;">
                 <span class="input-group-text bg-white border-end-0 text-muted ps-2.5">
                     <i class="bi bi-search"></i>
                 </span>
@@ -421,12 +494,16 @@
         <table class="table bento-table-fixed align-middle mb-0" id="officersTable">
             <thead>
                 <tr>
-                    <th style="width: 30%;">Petugas Lapangan</th>
-                    <th style="width: 28%;">Tugas Spesifik</th>
-                    <th class="text-center" style="width: 14%;">Status Tugas</th>
-                    <th style="width: 16%;">Catatan Progres</th>
+                    <th style="width: {{ auth()->user()->isAdmin() ? '17%' : '19%' }};">Petugas Lapangan</th>
+                    <th class="text-center" style="width: {{ auth()->user()->isAdmin() ? '8%' : '9%' }};">Status</th>
+                    <th style="width: {{ auth()->user()->isAdmin() ? '13%' : '15%' }};">Role</th>
+                    <th style="width: {{ auth()->user()->isAdmin() ? '12%' : '13%' }};"><i class="bi bi-house-door me-1 text-secondary"></i>Wilayah Asal</th>
+                    <th style="width: {{ auth()->user()->isAdmin() ? '12%' : '13%' }};"><i class="bi bi-geo-alt-fill me-1 text-danger"></i>Wilayah Tugas</th>
+                    <th class="text-center" style="width: {{ auth()->user()->isAdmin() ? '8%' : '9%' }};">Keaktifan</th>
+                    <th class="text-center" style="width: {{ auth()->user()->isAdmin() ? '9%' : '10%' }};">Status Tugas</th>
+                    <th style="width: {{ auth()->user()->isAdmin() ? '11%' : '12%' }};">Catatan Progres</th>
                     @if(auth()->user()->isAdmin())
-                        <th class="text-end pe-3" style="width: 12%;">Aksi</th>
+                        <th class="text-end pe-3" style="width: 10%;">Aksi</th>
                     @endif
                 </tr>
             </thead>
@@ -437,12 +514,41 @@
                         $officerName = $officerUser ? $officerUser->name : 'Petugas Lapangan (Dihapus / Tidak Ditemukan)';
                         $officerPhone = $officerUser ? ($officerUser->phone ?? '-') : '-';
                         $officerInitial = strtoupper(substr($officerName, 0, 1));
+                        $isMemberActive = (bool) ($officerAssigned->is_active ?? true);
+                        $memberType = $officerAssigned->resolved_member_type;
+                        $typeMeta = \App\Models\AssignmentOfficer::memberTypeBadgeMeta($memberType);
+                        $memberRoles = $officerAssigned->roles_list;
+                        $memberRolesToken = '|' . implode('|', array_map('strtolower', $memberRoles)) . '|';
+                        $rawTask = trim((string) ($officerAssigned->specific_task ?? ''));
+                        $redundantTasks = ['mitra/ ppl', 'mitra/pml', 'mitra/ pml', 'mitra / ppl', 'mitra / pml', 'ppl', 'pml', 'pcl', 'pengawas kabupaten'];
+                        $showExtraTask = $rawTask !== '' && !in_array(strtolower($rawTask), $redundantTasks, true)
+                            && strtolower($rawTask) !== strtolower(implode(', ', $memberRoles));
+                        $originLoc = $officerAssigned->resolved_origin_location;
+                        $destLoc = $officerAssigned->resolved_destination_location;
+                        $editPayload = [
+                            'id' => $officerAssigned->id,
+                            'member_type' => $memberType,
+                            'origin_location' => $officerAssigned->origin_location,
+                            'destination_location' => $officerAssigned->destination_location,
+                            'specific_task' => $officerAssigned->specific_task,
+                            'status' => $officerAssigned->status,
+                            'is_active' => $isMemberActive,
+                            'progress_notes' => $officerAssigned->progress_notes,
+                            'activity_roles' => $memberRoles,
+                            'user' => ['name' => $officerName],
+                        ];
                     @endphp
                     <tr class="officer-table-row" 
+                        style="{{ !$isMemberActive ? 'opacity: 0.72; background-color: #f8fafc;' : '' }}"
                         data-name="{{ strtolower($officerName) }}" 
                         data-phone="{{ strtolower($officerPhone !== '-' ? $officerPhone : '') }}" 
+                        data-member-type="{{ strtolower($memberType) }}"
+                        data-active="{{ $isMemberActive ? 'active' : 'inactive' }}"
                         data-status="{{ $officerAssigned->status }}"
-                        data-task="{{ strtolower($officerAssigned->specific_task ?? '') }}">
+                        data-roles="{{ $memberRolesToken }}"
+                        data-origin="{{ strtolower($originLoc) }}"
+                        data-destination="{{ strtolower($destLoc) }}"
+                        data-task="{{ strtolower(($officerAssigned->specific_task ?? '') . ' ' . $memberType . ' ' . implode(' ', $memberRoles) . ' ' . $originLoc . ' ' . $destLoc) }}">
                         <td>
                             <div class="d-flex align-items-center gap-2 overflow-hidden">
                                 <div class="user-avatar-circle">
@@ -452,14 +558,59 @@
                                     <div class="fw-bold text-dark text-truncate" style="font-size: 0.86rem;" title="{{ $officerName }}">
                                         {{ $officerName }}
                                     </div>
-                                    <div class="small text-muted text-truncate"><i class="bi bi-telephone me-1"></i> {{ $officerPhone }}</div>
+                                    <div class="small text-muted text-truncate">
+                                        <i class="bi bi-telephone me-0.5"></i> {{ $officerPhone }}
+                                    </div>
                                 </div>
                             </div>
                         </td>
+                        <td class="text-center">
+                            <span class="badge {{ $typeMeta['badge_class'] }} rounded-pill px-2.5 py-0.5 fw-semibold text-nowrap"
+                                  style="font-size: 0.7rem; {{ $typeMeta['badge_style'] }}">
+                                <i class="bi {{ $typeMeta['icon'] }} me-1"></i>{{ $typeMeta['label'] }}
+                            </span>
+                        </td>
                         <td>
-                            <div class="small text-dark fw-medium text-truncate" title="{{ $officerAssigned->specific_task }}">
-                                {{ $officerAssigned->specific_task ?? 'Pelaksana pendataan dan verifikasi lapangan.' }}
+                            @include('partials._assignment_role_badges', ['roles' => $memberRoles])
+                            @if($showExtraTask)
+                                <div class="text-muted text-truncate mt-1" style="font-size: 0.71rem;" title="{{ $rawTask }}">
+                                    {{ $rawTask }}
+                                </div>
+                            @endif
+                        </td>
+                        <!-- Wilayah Asal -->
+                        <td>
+                            <div class="d-flex align-items-center gap-1.5 overflow-hidden" title="Wilayah Asal: {{ $originLoc }}">
+                                <span class="badge bg-light text-secondary border px-1.5 py-0.5 rounded-pill flex-shrink-0" style="font-size: 0.65rem;">
+                                    <i class="bi bi-house-door me-0.5 text-secondary"></i> Asal
+                                </span>
+                                <span class="fw-semibold text-dark text-truncate" style="font-size: 0.8rem;">
+                                    {{ $originLoc }}
+                                </span>
                             </div>
+                        </td>
+
+                        <!-- Wilayah Tugas -->
+                        <td>
+                            <div class="d-flex align-items-center gap-1.5 overflow-hidden" title="Wilayah Tugas: {{ $destLoc }}">
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5 rounded-pill flex-shrink-0" style="font-size: 0.65rem;">
+                                    <i class="bi bi-geo-alt-fill me-0.5 text-primary"></i> Tugas
+                                </span>
+                                <span class="fw-semibold text-primary text-truncate" style="font-size: 0.8rem;">
+                                    {{ $destLoc }}
+                                </span>
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            @if($isMemberActive)
+                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-0.5 rounded-pill text-nowrap" style="font-size: 0.7rem;">
+                                    <i class="bi bi-check-circle-fill me-0.5"></i> Aktif
+                                </span>
+                            @else
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-0.5 rounded-pill text-nowrap" style="font-size: 0.7rem;">
+                                    <i class="bi bi-slash-circle-fill me-0.5"></i> Tidak Aktif
+                                </span>
+                            @endif
                         </td>
                         <td class="text-center">
                             @if($officerAssigned->status === 'completed')
@@ -484,12 +635,27 @@
                         @if(auth()->user()->isAdmin())
                             <td class="text-end pe-3">
                                 <div class="d-inline-flex gap-1 align-items-center justify-content-end">
+                                    <!-- Toggle Aktif / Tidak Aktif -->
+                                    <form method="POST"
+                                          action="{{ route('admin.assignments.officers.toggle-active', [$assignment, $officerAssigned]) }}"
+                                          class="d-inline"
+                                          onsubmit="return confirm('{{ $isMemberActive ? 'Nonaktifkan petugas ' . addslashes($officerName) . ' dari kegiatan ini? Data histori tetap tersimpan.' : 'Aktifkan kembali petugas ' . addslashes($officerName) . ' pada kegiatan ini?' }}');">
+                                        @csrf
+                                        @method('PATCH')
+                                        <button type="submit"
+                                                class="bento-action-btn {{ $isMemberActive ? 'btn-deactivate' : 'btn-activate' }}"
+                                                title="{{ $isMemberActive ? 'Nonaktifkan Petugas' : 'Aktifkan Kembali' }}"
+                                                data-bs-toggle="tooltip">
+                                            <i class="bi {{ $isMemberActive ? 'bi-person-slash' : 'bi-person-check-fill' }}"></i>
+                                        </button>
+                                    </form>
+
                                     <!-- Edit Rincian Tugas -->
                                     <button type="button" 
                                             class="bento-action-btn btn-edit" 
-                                            title="Edit Rincian Tugas" 
+                                            title="Edit Rincian Tugas &amp; Role" 
                                             data-bs-toggle="tooltip"
-                                            onclick="openEditOfficerModal({{ json_encode($officerAssigned) }})">
+                                            onclick='openEditOfficerModal(@json($editPayload))'>
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
 
@@ -513,7 +679,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ auth()->user()->isAdmin() ? '5' : '4' }}" class="text-center py-5 text-muted">
+                        <td colspan="{{ auth()->user()->isAdmin() ? '9' : '8' }}" class="text-center py-5 text-muted">
                             <i class="bi bi-person-x display-5 text-secondary opacity-50 d-block mb-2"></i>
                             <div class="fw-bold text-dark">Belum ada petugas yang ditugaskan pada kegiatan ini.</div>
                             <div class="small">Klik tombol "Tambah Petugas" di atas untuk menambahkan petugas penanggung jawab.</div>
@@ -523,10 +689,10 @@
 
                 <!-- Baris Saat Pencarian Petugas Tidak Ditemukan -->
                 <tr id="officerSearchNotFoundRow" style="display: none;">
-                    <td colspan="{{ auth()->user()->isAdmin() ? '5' : '4' }}" class="text-center py-4 text-muted">
+                    <td colspan="{{ auth()->user()->isAdmin() ? '9' : '8' }}" class="text-center py-4 text-muted">
                         <i class="bi bi-search text-secondary opacity-50 d-block mb-1 fs-3"></i>
                         <div class="fw-bold text-dark" style="font-size: 0.88rem;">Tidak ada petugas yang cocok</div>
-                        <div class="small text-muted">Coba ubah kata kunci pencarian nama atau filter status.</div>
+                        <div class="small text-muted">Coba ubah kata kunci pencarian nama, filter role, keaktifan, atau filter status.</div>
                     </td>
                 </tr>
             </tbody>
@@ -635,8 +801,13 @@
 <!-- ==============================================================
      MODAL TUGASKAN PETUGAS BARU
      ============================================================== -->
+@php
+    $modalRoleOptions = collect($allRoleOptions)
+        ->filter(fn($desc, $key) => in_array($key, $surveyRoles, true) || array_key_exists($key, $roleCounts))
+        ->all();
+@endphp
 <div class="modal fade" id="assignOfficerModal" tabindex="-1" aria-labelledby="assignOfficerModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
             <div class="modal-header bg-light border-bottom px-4 py-3">
                 <div class="d-flex align-items-center gap-2">
@@ -649,25 +820,116 @@
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" action="{{ route('admin.assignments.officers.assign', $assignment) }}">
+            <form method="POST" action="{{ route('admin.assignments.officers.assign', $assignment) }}" onsubmit="return validateAssignOfficerForm(this)">
                 @csrf
                 <div class="modal-body p-4">
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-dark mb-1">PILIH PETUGAS LAPANGAN <span class="text-danger">*</span></label>
-                        <select name="user_id" class="form-select" required>
-                            <option value="">-- Pilih Petugas --</option>
-                            @foreach($availableOfficers as $officer)
-                                <option value="{{ $officer->id }}">{{ $officer->name }} ({{ $officer->phone ?? $officer->username }})</option>
-                            @endforeach
-                        </select>
-                        @if($availableOfficers->isEmpty())
-                            <small class="text-danger mt-1 d-block" style="font-size: 0.72rem;">Semua petugas aktif telah ditugaskan pada kegiatan ini.</small>
-                        @endif
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <label class="form-label small fw-bold text-dark mb-0">
+                                PILIH PETUGAS LAPANGAN / ORGANIK <span class="text-danger">*</span>
+                            </label>
+                            <div class="d-flex align-items-center gap-1">
+                                <button type="button" class="btn btn-primary btn-sm py-0.5 px-2.5 rounded-pill active" id="btnAssignModeSingle" style="font-size: 0.72rem;" onclick="switchAssignMode('single')">
+                                    <i class="bi bi-person me-1"></i>Pilih 1 Petugas
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2.5 rounded-pill" id="btnAssignModeMulti" style="font-size: 0.72rem;" onclick="switchAssignMode('multi')">
+                                    <i class="bi bi-people me-1"></i>Pilih Banyak (Multi)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Mode 1: Pilih 1 Petugas (Dropdown - Default) -->
+                        <div id="assignSingleContainer">
+                            <select name="user_id" id="assign_user_id" class="form-select" onchange="onAssignSingleUserChanged(this)">
+                                <option value="">-- Pilih Petugas / Pegawai --</option>
+                                @foreach($availableOfficers as $officer)
+                                    @php
+                                        $uType = \App\Models\AssignmentOfficer::resolveMemberType(null, null, [], $officer->role, $officer->position, $officer->nik);
+                                        $isOrganik = ($uType === \App\Models\AssignmentOfficer::TYPE_ORGANIK);
+                                        $fieldRole = $isOrganik ? 'PML' : 'PCL / PPL';
+                                    @endphp
+                                    <option value="{{ $officer->id }}" 
+                                            data-member-type="{{ $uType }}" 
+                                            data-field-role="{{ $fieldRole }}"
+                                            data-district="{{ $officer->district ?? '' }}"
+                                            data-village="{{ $officer->village ?? '' }}">
+                                        {{ $officer->name }} ({{ $uType }} &bull; {{ $fieldRole }} &bull; {{ $officer->phone ?? $officer->username }})
+                                    </option>
+                                @endforeach
+                            </select>
+                            @if($availableOfficers->isEmpty())
+                                <small class="text-danger mt-1 d-block" style="font-size: 0.72rem;">Semua petugas aktif telah ditugaskan pada kegiatan ini.</small>
+                            @endif
+                        </div>
+
+                        <!-- Mode 2: Multi-Picker Checkbox List -->
+                        <div id="assignMultiContainer" class="d-none">
+                            @include('partials._officer_multi_picker', [
+                                'officers' => $availableOfficers,
+                                'prefix' => 'assign_modal',
+                                'inputName' => 'user_ids[]',
+                                'inputIdPrefix' => 'assign_user_',
+                                'checkboxClass' => 'assign-modal-officer-checkbox',
+                                'title' => 'PILIH BANYAK PETUGAS SEKALIGUS',
+                                'required' => false,
+                                'maxHeight' => '220px',
+                                'emptyText' => 'Semua petugas aktif telah ditugaskan pada kegiatan ini.',
+                                'hintText' => '* Filter berdasarkan <strong>PML</strong>, <strong>PCL / PPL</strong>, <strong>Organik</strong>, atau <strong>Mitra</strong> untuk memilih semua, per peran, maupun mencentang sebagian petugas saja.',
+                                'onSelectionChange' => 'onAssignModalSelectionChanged',
+                                'onGroupSelect' => 'onAssignModalGroupSelected',
+                            ])
+                        </div>
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-dark mb-1">DESKRIPSI TUGAS SPESIFIK <span class="text-danger">*</span></label>
-                        <textarea name="specific_task" class="form-control" rows="3" placeholder="Contoh: Pendataan responden wilayah Dusun Timur, target: 25 responden." required></textarea>
+                        <label class="form-label small fw-bold text-dark mb-1">STATUS PETUGAS (STATUS KEANGGOTAAN)</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light border-end-0">
+                                <i class="bi bi-person-badge text-secondary" id="assign_officer_badge_icon"></i>
+                            </span>
+                            <input type="text" id="assign_officer_member_type_display" class="form-control bg-light fw-semibold text-dark border-start-0" value="-- Otomatis mengikuti akun petugas --" readonly>
+                        </div>
+                        <input type="hidden" name="member_type" id="assign_officer_member_type" value="">
+                        <div class="form-text text-muted mt-1" style="font-size: 0.71rem;">
+                            <i class="bi bi-shield-lock-fill text-secondary me-1"></i>Status (<strong>Mitra</strong> atau <strong>Organik</strong>) terdeteksi otomatis dari akun dan terkunci untuk menghindari kesalahan input.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">ROLE PETUGAS (PILIH 1 PERAN UTAMA: PPL, PML, ATAU PENGAWAS KAB.) <span class="text-danger">*</span></label>
+                        @include('partials._assignment_role_checkboxes', [
+                            'roleOptions' => $modalRoleOptions,
+                            'inputName' => 'activity_roles[]',
+                            'checkboxClass' => 'assign-role-checkbox',
+                            'selectedRoles' => [$surveyRoles[0] ?? 'PPL'],
+                            'idPrefix' => 'assign_role_',
+                            'inputType' => 'radio',
+                        ])
+                        <div class="form-text text-muted mt-1" style="font-size: 0.71rem;">
+                            <i class="bi bi-info-circle me-1"></i>Pilih 1 peran utama petugas pada kegiatan ini (1 orang = 1 peran).
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-house-door text-secondary me-1"></i>WILAYAH ASAL (OPSIONAL)
+                            </label>
+                            <input type="text" name="origin_location" id="assign_origin_location" class="form-control" placeholder="Contoh: Kecamatan Lasusua">
+                            <small class="text-muted" style="font-size: 0.7rem;">Otomatis terisi dari profil domisili petugas.</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-geo-alt-fill text-danger me-1"></i>WILAYAH TUGAS (OPSIONAL)
+                            </label>
+                            <input type="text" name="destination_location" id="assign_destination_location" class="form-control" value="{{ $assignment->location }}" placeholder="Contoh: Kecamatan Wawo">
+                            <small class="text-muted" style="font-size: 0.7rem;">Wilayah spesifik penugasan survei.</small>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">CATATAN TUGAS TAMBAHAN (OPSIONAL)</label>
+                        <textarea name="specific_task" class="form-control" rows="2" placeholder="Contoh: Wilayah Dusun Timur / konfirmasi lapangan (opsional, otomatis terisi jika dikosongkan)."></textarea>
                     </div>
 
                     <div class="mb-0">
@@ -698,12 +960,12 @@
                         <i class="bi bi-pencil-square"></i>
                     </div>
                     <h5 class="modal-title fw-bold text-dark mb-0" id="editOfficerTaskModalLabel" style="font-size: 1rem;">
-                        Perbarui Tugas Petugas
+                        Perbarui Status &amp; Role Petugas
                     </h5>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form id="editOfficerTaskForm" method="POST">
+            <form id="editOfficerTaskForm" method="POST" onsubmit="return ensureRoleSelected(this, 'edit-role-checkbox')">
                 @csrf
                 @method('PUT')
                 <div class="modal-body p-4">
@@ -713,12 +975,59 @@
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-dark mb-1">TUGAS SPESIFIK <span class="text-danger">*</span></label>
-                        <textarea id="edit_officer_task" name="specific_task" class="form-control" rows="3" required></textarea>
+                        <label class="form-label small fw-bold text-dark mb-1">STATUS PETUGAS (STATUS KEANGGOTAAN)</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light border-end-0">
+                                <i class="bi bi-shield-lock-fill text-secondary"></i>
+                            </span>
+                            <input type="text" id="edit_officer_member_type_display" class="form-control bg-light fw-semibold text-dark border-start-0" readonly>
+                        </div>
+                        <input type="hidden" id="edit_officer_member_type" name="member_type" value="">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">ROLE SURVEI (PILIH 1 PERAN UTAMA: PPL, PML, ATAU PENGAWAS KAB.) <span class="text-danger">*</span></label>
+                        @include('partials._assignment_role_checkboxes', [
+                            'roleOptions' => $modalRoleOptions,
+                            'inputName' => 'activity_roles[]',
+                            'checkboxClass' => 'edit-role-checkbox',
+                            'selectedRoles' => [],
+                            'idPrefix' => 'edit_role_',
+                            'inputType' => 'radio',
+                        ])
                     </div>
 
                     <div class="row g-2 mb-3">
-                        <div class="col-12">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-house-door text-secondary me-1"></i>WILAYAH ASAL (OPSIONAL)
+                            </label>
+                            <input type="text" name="origin_location" id="edit_officer_origin_location" class="form-control" placeholder="Contoh: Kecamatan Lasusua">
+                            <small class="text-muted" style="font-size: 0.7rem;">Wilayah domisili / keberangkatan petugas.</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">
+                                <i class="bi bi-geo-alt-fill text-danger me-1"></i>WILAYAH TUGAS (OPSIONAL)
+                            </label>
+                            <input type="text" name="destination_location" id="edit_officer_destination_location" class="form-control" placeholder="Contoh: Kecamatan Wawo">
+                            <small class="text-muted" style="font-size: 0.7rem;">Wilayah sasaran penugasan lapangan.</small>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">CATATAN TUGAS TAMBAHAN (OPSIONAL)</label>
+                        <textarea id="edit_officer_task" name="specific_task" class="form-control" rows="2" placeholder="Catatan tugas spesifik tambahan (opsional)..."></textarea>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-dark mb-1">STATUS KEAKTIFAN <span class="text-danger">*</span></label>
+                            <select id="edit_officer_is_active" name="is_active" class="form-select" required>
+                                <option value="1">Aktif (Tampil ke Petugas)</option>
+                                <option value="0">Tidak Aktif (Disembunyikan, Histori Aman)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold text-dark mb-1">STATUS PENYELESAIAN <span class="text-danger">*</span></label>
                             <select id="edit_officer_status" name="status" class="form-select" required>
                                 <option value="pending">Menunggu (Pending)</option>
@@ -751,17 +1060,203 @@
     function openEditOfficerModal(officerAssigned) {
         document.getElementById('editOfficerTaskForm').action = '/admin/assignments/{{ $assignment->id }}/officers/' + officerAssigned.id;
         document.getElementById('edit_officer_name').value = (officerAssigned.user && officerAssigned.user.name) ? officerAssigned.user.name : 'Petugas Lapangan';
+        const memType = officerAssigned.member_type === 'Organik' ? 'Organik' : 'Mitra';
+        document.getElementById('edit_officer_member_type').value = memType;
+        const editDisplay = document.getElementById('edit_officer_member_type_display');
+        if (editDisplay) {
+            editDisplay.value = memType === 'Organik' ? 'Pegawai Organik BPS' : 'Mitra Statistik BPS';
+        }
         document.getElementById('edit_officer_task').value = officerAssigned.specific_task || '';
+        const editOriginInput = document.getElementById('edit_officer_origin_location');
+        if (editOriginInput) editOriginInput.value = officerAssigned.origin_location || '';
+        const editDestInput = document.getElementById('edit_officer_destination_location');
+        if (editDestInput) editDestInput.value = officerAssigned.destination_location || '';
+        document.getElementById('edit_officer_is_active').value = officerAssigned.is_active === false ? '0' : '1';
         document.getElementById('edit_officer_status').value = officerAssigned.status;
         document.getElementById('edit_officer_notes').value = officerAssigned.progress_notes || '';
+
+        const roles = Array.isArray(officerAssigned.activity_roles) ? officerAssigned.activity_roles : [];
+        const primaryRole = roles[0] || officerAssigned.activity_role || (officerAssigned.member_type === 'Organik' ? 'PML' : 'PPL');
+        document.querySelectorAll('#editOfficerTaskModal .edit-role-checkbox').forEach(cb => {
+            cb.checked = (cb.value === primaryRole);
+        });
 
         const modal = new bootstrap.Modal(document.getElementById('editOfficerTaskModal'));
         modal.show();
     }
 
-    // Filter Petugas Lapangan (Nama, Telepon, Tugas, Status)
+    function onAssignModalSelectionChanged(selected) {
+        const typeDisplay = document.getElementById('assign_officer_member_type_display');
+        const typeHidden = document.getElementById('assign_officer_member_type');
+        const badgeIcon = document.getElementById('assign_officer_badge_icon');
+
+        const count = selected.length;
+        const organikCount = selected.filter(s => s.memberType === 'Organik').length;
+        const mitraCount = selected.filter(s => s.memberType === 'Mitra').length;
+
+        if (typeDisplay && typeHidden) {
+            if (count === 0) {
+                typeDisplay.value = '-- Otomatis mengikuti akun petugas --';
+                typeHidden.value = '';
+                if (badgeIcon) badgeIcon.className = 'bi bi-person-badge text-secondary';
+            } else if (count === 1) {
+                const singleType = selected[0].memberType;
+                typeDisplay.value = singleType === 'Organik' ? 'Pegawai Organik BPS' : 'Mitra Statistik BPS';
+                typeHidden.value = singleType;
+                if (badgeIcon) {
+                    badgeIcon.className = singleType === 'Organik' ? 'bi bi-briefcase-fill text-success' : 'bi bi-person-check-fill text-info';
+                }
+            } else {
+                const parts = [];
+                if (organikCount > 0) parts.push(`${organikCount} Organik`);
+                if (mitraCount > 0) parts.push(`${mitraCount} Mitra`);
+                typeDisplay.value = `Otomatis per akun (${parts.join(', ')})`;
+                typeHidden.value = '';
+                if (badgeIcon) badgeIcon.className = 'bi bi-people-fill text-primary';
+            }
+        }
+
+        if (count === 1) {
+            const singleRoleTarget = (selected[0].memberType === 'Organik') ? 'PML' : 'PPL';
+            document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
+                cb.checked = (cb.value === singleRoleTarget);
+            });
+        }
+    }
+
+    function switchAssignMode(mode) {
+        const singleContainer = document.getElementById('assignSingleContainer');
+        const multiContainer = document.getElementById('assignMultiContainer');
+        const btnSingle = document.getElementById('btnAssignModeSingle');
+        const btnMulti = document.getElementById('btnAssignModeMulti');
+        const singleSelect = document.getElementById('assign_user_id');
+
+        if (mode === 'multi') {
+            singleContainer.classList.add('d-none');
+            multiContainer.classList.remove('d-none');
+            if (singleSelect) singleSelect.disabled = true;
+            document.querySelectorAll('.assign-modal-officer-checkbox').forEach(cb => cb.disabled = false);
+            btnMulti.classList.add('btn-primary', 'active');
+            btnMulti.classList.remove('btn-outline-secondary');
+            btnSingle.classList.remove('btn-primary', 'active');
+            btnSingle.classList.add('btn-outline-secondary');
+            if (typeof onAssignModalSelectionChanged === 'function') {
+                const selected = [];
+                document.querySelectorAll('.assign-modal-officer-checkbox:checked').forEach(cb => {
+                    selected.push({
+                        id: cb.value,
+                        memberType: cb.getAttribute('data-member-type') || 'Mitra',
+                        fieldRole: cb.getAttribute('data-field-role') || 'PCL / PPL'
+                    });
+                });
+                onAssignModalSelectionChanged('assign_modal', selected);
+            }
+        } else {
+            multiContainer.classList.add('d-none');
+            singleContainer.classList.remove('d-none');
+            if (singleSelect) {
+                singleSelect.disabled = false;
+                onAssignSingleUserChanged(singleSelect);
+            }
+            document.querySelectorAll('.assign-modal-officer-checkbox').forEach(cb => cb.disabled = true);
+            btnSingle.classList.add('btn-primary', 'active');
+            btnSingle.classList.remove('btn-outline-secondary');
+            btnMulti.classList.remove('btn-primary', 'active');
+            btnMulti.classList.add('btn-outline-secondary');
+        }
+    }
+
+    function onAssignSingleUserChanged(selectEl) {
+        if (!selectEl) return;
+        const opt = selectEl.options[selectEl.selectedIndex];
+        const memberType = opt ? (opt.getAttribute('data-member-type') || '') : '';
+        const typeDisplay = document.getElementById('assign_officer_member_type_display');
+        const typeHidden = document.getElementById('assign_officer_member_type');
+        const badgeIcon = document.getElementById('assign_officer_badge_icon');
+
+        if (!memberType) {
+            if (typeDisplay) typeDisplay.value = '-- Otomatis mengikuti akun petugas --';
+            if (typeHidden) typeHidden.value = '';
+            if (badgeIcon) badgeIcon.className = 'bi bi-person-badge text-secondary';
+            return;
+        }
+
+        if (typeDisplay) {
+            typeDisplay.value = (memberType === 'Organik') ? 'Pegawai Organik BPS' : 'Mitra Statistik BPS';
+        }
+        if (typeHidden) {
+            typeHidden.value = memberType;
+        }
+        if (badgeIcon) {
+            badgeIcon.className = (memberType === 'Organik') ? 'bi bi-briefcase-fill text-success' : 'bi bi-person-check-fill text-info';
+        }
+
+        const targetRole = (memberType === 'Organik') ? 'PML' : 'PPL';
+        document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
+            cb.checked = (cb.value === targetRole);
+        });
+
+        const originInput = document.getElementById('assign_origin_location');
+        if (originInput && opt) {
+            const district = opt.getAttribute('data-district') || '';
+            const village = opt.getAttribute('data-village') || '';
+            if (district) {
+                originInput.value = district + (village ? ' (' + village + ')' : '');
+            } else {
+                originInput.value = (memberType === 'Organik') ? 'BPS Kolaka Utara' : 'Kolaka Utara';
+            }
+        }
+    }
+
+    // Default mode: disable multi checkboxes initially so single select user_id is submitted
+    document.addEventListener('DOMContentLoaded', function() {
+        document.querySelectorAll('.assign-modal-officer-checkbox').forEach(cb => cb.disabled = true);
+    });
+
+    function onAssignModalGroupSelected(groupKey) {
+        let targetRole = 'PPL';
+        if (groupKey === 'pml' || groupKey === 'organik') {
+            targetRole = 'PML';
+        }
+        document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
+            cb.checked = (cb.value === targetRole);
+        });
+    }
+
+    function validateAssignOfficerForm(formEl) {
+        const isMulti = document.getElementById('assignMultiContainer') && !document.getElementById('assignMultiContainer').classList.contains('d-none');
+        if (isMulti) {
+            const officerChecked = formEl.querySelectorAll('.assign-modal-officer-checkbox:checked').length;
+            if (officerChecked === 0) {
+                alert('Pilih minimal satu petugas atau pegawai untuk ditugaskan.');
+                return false;
+            }
+        } else {
+            const singleSelect = document.getElementById('assign_user_id');
+            if (!singleSelect || !singleSelect.value) {
+                alert('Pilih petugas atau pegawai terlebih dahulu.');
+                if (singleSelect) singleSelect.focus();
+                return false;
+            }
+        }
+        return ensureRoleSelected(formEl, 'assign-role-checkbox');
+    }
+
+    function ensureRoleSelected(formEl, checkboxClass) {
+        const checked = formEl.querySelectorAll('.' + checkboxClass + ':checked').length;
+        if (checked === 0) {
+            alert('Pilih salah satu role untuk anggota kegiatan ini.');
+            return false;
+        }
+        return true;
+    }
+
+    // Filter Petugas Lapangan (Nama, Telepon, Role Mitra/Organik, Tugas Spesifik, Keaktifan, Status)
     function filterOfficerTable() {
         const query = (document.getElementById('filterOfficerName').value || '').toLowerCase().trim();
+        const memberTypeFilter = (document.getElementById('filterOfficerMemberType')?.value || '').toLowerCase().trim();
+        const roleFilter = (document.getElementById('filterOfficerRole')?.value || '').toLowerCase().trim();
+        const activeFilter = (document.getElementById('filterOfficerActive')?.value || '').toLowerCase().trim();
         const status = (document.getElementById('filterOfficerStatus').value || '').trim();
         const rows = document.querySelectorAll('.officer-table-row');
         const notFoundRow = document.getElementById('officerSearchNotFoundRow');
@@ -777,13 +1272,21 @@
         rows.forEach(row => {
             const name = row.getAttribute('data-name') || '';
             const phone = row.getAttribute('data-phone') || '';
+            const rowMemberType = row.getAttribute('data-member-type') || '';
+            const rowActive = row.getAttribute('data-active') || '';
             const rowStatus = row.getAttribute('data-status') || '';
+            const rowRoles = row.getAttribute('data-roles') || '';
             const task = row.getAttribute('data-task') || '';
+            const origin = row.getAttribute('data-origin') || '';
+            const dest = row.getAttribute('data-destination') || '';
 
-            const matchesQuery = !query || name.includes(query) || phone.includes(query) || task.includes(query);
+            const matchesQuery = !query || name.includes(query) || phone.includes(query) || task.includes(query) || origin.includes(query) || dest.includes(query);
+            const matchesMemberType = !memberTypeFilter || rowMemberType === memberTypeFilter;
+            const matchesRole = !roleFilter || rowRoles.includes('|' + roleFilter + '|');
+            const matchesActive = !activeFilter || rowActive === activeFilter;
             const matchesStatus = !status || rowStatus === status;
 
-            if (matchesQuery && matchesStatus) {
+            if (matchesQuery && matchesMemberType && matchesRole && matchesActive && matchesStatus) {
                 row.style.display = '';
                 visibleCount++;
             } else {
@@ -796,7 +1299,7 @@
         }
 
         if (countText) {
-            if (query || status) {
+            if (query || memberTypeFilter || roleFilter || activeFilter || status) {
                 countText.innerHTML = `Menampilkan <strong class="text-primary">${visibleCount}</strong> dari ${totalCount} petugas`;
             } else {
                 countText.innerText = `Total ${totalCount} petugas ditugaskan pada kegiatan ini`;

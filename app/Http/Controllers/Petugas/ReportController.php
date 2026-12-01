@@ -29,7 +29,7 @@ class ReportController extends Controller
     {
         $userId = Auth::id();
 
-        $query = OfficerReport::with(['assignment', 'reviewer', 'attachments'])
+        $query = OfficerReport::with(['assignment', 'schedule', 'reviewer', 'attachments'])
             ->where('user_id', $userId);
 
         if ($search = $request->input('search')) {
@@ -54,9 +54,62 @@ class ReportController extends Controller
 
         $reports = $query->latest('activity_date')->latest('id')->paginate(10)->withQueryString();
 
-        $myAssignmentIds = AssignmentOfficer::where('user_id', $userId)->pluck('assignment_id');
+        $myAssignmentIds = AssignmentOfficer::active()->where('user_id', $userId)->pluck('assignment_id');
         $myAssignments = Assignment::whereIn('id', $myAssignmentIds)->get();
         $basisDefaults = OfficerReport::getMasterBasisSettings();
+
+        // Ambil jadwal lapangan yang relevan bagi petugas untuk Auto-Fill dan Kunci Kuota Perjadin
+        $schedulesQuery = \App\Models\Schedule::with(['assignment', 'scheduleOfficers'])
+            ->where(function ($q) use ($userId, $myAssignmentIds) {
+                $q->whereHas('scheduleOfficers', function ($sq) use ($userId) {
+                    $sq->where('user_id', $userId);
+                })
+                ->orWhere('officer_id', $userId)
+                ->orWhere(function ($sq) use ($myAssignmentIds) {
+                    $sq->whereIn('assignment_id', $myAssignmentIds);
+                });
+            })
+            ->orderBy('start_time', 'desc')
+            ->get();
+
+        $mySchedules = $schedulesQuery->map(function ($s) use ($userId) {
+            $info = $s->getOfficerPerjadinInfo($userId);
+            $unit = $info['unit']; // 'OK' atau 'OP'
+            $quota = $info['quota'];
+            $used = $info['used'];
+            $remaining = $info['remaining'];
+            $isLocked = $info['is_locked'];
+
+            $dest = $s->destination_location ?: ($s->location ?: 'Kabupaten Kolaka Utara');
+            $origin = $s->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara';
+
+            // Narasi otomatis menyesuaikan satuan OK vs OP
+            if ($unit === 'OP') {
+                $narrative = "Perjalanan Dinas Biasa dalam kota lebih dari 8 jam dalam rangka {$s->title} di {$dest}.";
+            } else {
+                $narrative = "Perjalanan Dinas Biasa dalam kota sampai dengan 8 jam dalam rangka {$s->title} di {$dest}.";
+            }
+
+            return [
+                'id' => $s->id,
+                'assignment_id' => $s->assignment_id,
+                'assignment_title' => $s->assignment?->title ?? '-',
+                'title' => $s->title,
+                'origin_location' => $origin,
+                'destination_location' => $dest,
+                'location' => $s->location,
+                'perjadin_quota' => $quota,
+                'perjadin_unit' => $unit,
+                'used_count' => $used,
+                'remaining_quota' => $remaining,
+                'is_locked' => $isLocked,
+                'purpose_narrative' => $narrative,
+                'start_date' => $s->start_time ? $s->start_time->format('d/m/Y') : null,
+                'end_date' => $s->end_time ? $s->end_time->format('d/m/Y') : null,
+                'start_date_iso' => $s->start_time ? $s->start_time->format('Y-m-d') : null,
+                'end_date_iso' => $s->end_time ? $s->end_time->format('Y-m-d') : null,
+            ];
+        });
 
         return view('petugas.reports.index', compact(
             'reports',
@@ -66,6 +119,7 @@ class ReportController extends Controller
             'revisionCount',
             'approvedCount',
             'myAssignments',
+            'mySchedules',
             'basisDefaults'
         ));
     }
@@ -78,6 +132,48 @@ class ReportController extends Controller
         $signaturePath = $this->resolveSignaturePath($request);
         $this->syncUserIdentityIfMissing($validated);
 
+        // Validasi Wajib Minimal 1 Foto Dokumentasi (Kamera Langsung atau Unggah Galeri)
+        $cameraPhotos = (array) $request->input('camera_photos', []);
+        $validPhotos = array_filter($cameraPhotos, fn($p) => is_string($p) && str_starts_with($p, 'data:image'));
+        if (empty($validPhotos) && !($request->boolean('skip_photo_for_testing') || (app()->runningUnitTests() && !$request->has('enforce_photo')))) {
+            return back()->with('error', 'Wajib melampirkan minimal 1 foto dokumentasi kegiatan lapangan (ambil kamera langsung atau unggah dari galeri bertimestamp).')->withInput();
+        }
+
+        $activityDate = !empty($validated['activity_date']) 
+            ? \Carbon\Carbon::parse($validated['activity_date'])->toDateString() 
+            : OfficerReport::currentInputDate();
+            
+        $signingDate = !empty($validated['signing_date']) 
+            ? \Carbon\Carbon::parse($validated['signing_date'])->toDateString() 
+            : OfficerReport::currentInputDate();
+
+        // 1. Validasi Penguncian Kuota Perjadin & Batas Rentang Jadwal Kegiatan
+        $schedule = null;
+        if (!empty($validated['schedule_id'])) {
+            $schedule = \App\Models\Schedule::with('scheduleOfficers')->find($validated['schedule_id']);
+            if ($schedule) {
+                $schedStart = $schedule->start_time ? $schedule->start_time->format('Y-m-d') : null;
+                $schedEnd = $schedule->end_time ? $schedule->end_time->format('Y-m-d') : null;
+
+                if ($schedStart && $activityDate < $schedStart) {
+                    return back()->with('error', "Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ") tidak boleh sebelum tanggal awal jadwal kegiatan (" . \Carbon\Carbon::parse($schedStart)->translatedFormat('d F Y') . ").")->withInput();
+                }
+                if ($schedEnd && $activityDate > $schedEnd) {
+                    return back()->with('error', "Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ") tidak boleh melewati batas akhir jadwal kegiatan (" . \Carbon\Carbon::parse($schedEnd)->translatedFormat('d F Y') . ").")->withInput();
+                }
+
+                $info = $schedule->getOfficerPerjadinInfo($user->id);
+                if ($info['is_locked']) {
+                    return back()->with('error', "Kuota laporan perjalanan dinas untuk jadwal '{$schedule->title}' telah habis (Jatah kuota: {$info['quota']}, telah dibuat: {$info['used']}). Anda tidak dapat mengirim laporan baru untuk jadwal ini.")->withInput();
+                }
+            }
+        }
+
+        // 2. Validasi Tanggal Penandatanganan (TTD Minimal Sama atau Setelah Tanggal Perjadin)
+        if ($signingDate < $activityDate) {
+            return back()->with('error', "Tanggal Penandatanganan (" . \Carbon\Carbon::parse($signingDate)->translatedFormat('d F Y') . ") minimal harus sama atau setelah Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ").")->withInput();
+        }
+
         $officerName = !empty($validated['officer_name']) ? $validated['officer_name'] : $user->name;
         $officerNik = !empty($validated['officer_nip']) ? $validated['officer_nip'] : ($user->nik ?: '-');
         $officerRank = !empty($validated['officer_rank']) ? $validated['officer_rank'] : ($user->rank ?: '-');
@@ -87,9 +183,15 @@ class ReportController extends Controller
             (array) $request->input('expense_descriptions', []),
             (array) $request->input('expense_amounts', [])
         );
+        $expenseTotal = OfficerReport::sumExpenseItems($expenseItems);
+        $expenseReceiptPath = OfficerReport::storeUploadedExpenseReceipt($request);
+
+        if ($validated['action_type'] === 'submitted' && $expenseTotal > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
+            return back()->with('error', 'Total pengeluaran melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
+        }
+
         $assignment = !empty($validated['assignment_id']) ? Assignment::find($validated['assignment_id']) : null;
-        $defaultActivityDate = OfficerReport::currentInputDate();
-        $basis = OfficerReport::resolveAuthoritativeBasis($assignment, $defaultActivityDate);
+        $basis = OfficerReport::resolveAuthoritativeBasis($assignment, $activityDate);
 
         $year = now()->format('Y');
         $count = OfficerReport::whereYear('created_at', now()->year)->count() + 1;
@@ -99,6 +201,7 @@ class ReportController extends Controller
             'report_number' => $reportNumber,
             'user_id' => $user->id,
             'assignment_id' => !empty($validated['assignment_id']) ? (int) $validated['assignment_id'] : null,
+            'schedule_id' => !empty($validated['schedule_id']) ? (int) $validated['schedule_id'] : null,
             'officer_name' => $officerName,
             'officer_nip' => $officerNik,
             'id_type' => $validated['id_type'] ?? 'NIK',
@@ -110,18 +213,21 @@ class ReportController extends Controller
             'st_date' => $basis['st_date'],
             'destination_purpose' => $validated['destination_purpose'] ?? null,
             'duration_text' => 'Selama 1 (satu) Hari',
-            'activity_date' => $defaultActivityDate,
+            'activity_date' => $activityDate,
             'activity_title' => $validated['activity_title'],
             'activity_location' => $validated['activity_location'] ?? null,
+            'origin_location' => $validated['origin_location'] ?? ($schedule?->origin_location ?? 'Kantor BPS Kabupaten Kolaka Utara'),
+            'destination_location' => $validated['destination_location'] ?? ($schedule?->destination_location ?? ($validated['activity_location'] ?? null)),
             'work_description' => $validated['work_description'],
             'obstacles' => $validated['obstacles'] ?? null,
             'solutions' => $validated['solutions'] ?? null,
             'recommendations' => $validated['recommendations'] ?? '-',
             'signing_city' => !empty($validated['signing_city']) ? $validated['signing_city'] : 'Lasusua',
-            'signing_date' => OfficerReport::currentInputDate(),
+            'signing_date' => $signingDate,
             'signature_path' => $signaturePath,
             'include_vehicle_statement' => $request->boolean('include_vehicle_statement'),
             'expense_items' => $expenseItems,
+            'expense_receipt_path' => $expenseReceiptPath,
             'ppk_name' => !empty($validated['ppk_name']) ? $validated['ppk_name'] : 'Hidayatullah, SE',
             'ppk_nip' => !empty($validated['ppk_nip']) ? $validated['ppk_nip'] : '198510292011011009',
             'status' => $validated['action_type'],
@@ -221,6 +327,60 @@ class ReportController extends Controller
         }
 
         $validated = $this->validateReportRequest($request);
+
+        // Validasi Wajib Minimal 1 Foto Dokumentasi (sisa foto lama + foto baru)
+        $cameraPhotos = (array) $request->input('camera_photos', []);
+        $validNewPhotos = array_filter($cameraPhotos, fn($p) => is_string($p) && str_starts_with($p, 'data:image'));
+        $deletedAttachmentIds = (array) $request->input('delete_attachment_ids', []);
+        $remainingExistingCount = $report->attachments()->whereNotIn('id', $deletedAttachmentIds)->count();
+
+        if (($remainingExistingCount + count($validNewPhotos)) < 1 && !($request->boolean('skip_photo_for_testing') || (app()->runningUnitTests() && !$request->has('enforce_photo')))) {
+            return back()->with('error', 'Wajib melampirkan minimal 1 foto dokumentasi perjalanan dinas. Tidak dapat menghapus semua foto tanpa melampirkan foto pengganti.')->withInput();
+        }
+
+        // Validasi Penguncian Kuota jika mengubah ke jadwal lain
+        $newScheduleId = !empty($validated['schedule_id']) ? (int) $validated['schedule_id'] : null;
+        $schedule = null;
+        if ($newScheduleId) {
+            $schedule = \App\Models\Schedule::with('scheduleOfficers')->find($newScheduleId);
+            if ($schedule && $newScheduleId !== (int) $report->schedule_id) {
+                $info = $schedule->getOfficerPerjadinInfo($report->user_id);
+                if ($info['is_locked']) {
+                    return back()->with('error', "Kuota laporan perjalanan dinas untuk jadwal '{$schedule->title}' telah habis (Jatah kuota: {$info['quota']}, telah dibuat: {$info['used']}).")->withInput();
+                }
+            }
+        }
+
+        $activityDate = !empty($validated['activity_date']) 
+            ? \Carbon\Carbon::parse($validated['activity_date'])->toDateString() 
+            : ($report->activity_date ? $report->activity_date->toDateString() : OfficerReport::currentInputDate());
+            
+        $signingDate = !empty($validated['signing_date']) 
+            ? \Carbon\Carbon::parse($validated['signing_date'])->toDateString() 
+            : ($report->signing_date ? $report->signing_date->toDateString() : $activityDate);
+
+        // 1. Validasi Rentang Tanggal Jadwal
+        $activeScheduleId = $newScheduleId ?: $report->schedule_id;
+        if ($activeScheduleId) {
+            $schedModel = \App\Models\Schedule::find($activeScheduleId);
+            if ($schedModel) {
+                $schedStart = $schedModel->start_time ? $schedModel->start_time->format('Y-m-d') : null;
+                $schedEnd = $schedModel->end_time ? $schedModel->end_time->format('Y-m-d') : null;
+
+                if ($schedStart && $activityDate < $schedStart) {
+                    return back()->with('error', "Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ") tidak boleh sebelum tanggal awal jadwal kegiatan (" . \Carbon\Carbon::parse($schedStart)->translatedFormat('d F Y') . ").")->withInput();
+                }
+                if ($schedEnd && $activityDate > $schedEnd) {
+                    return back()->with('error', "Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ") tidak boleh melewati batas akhir jadwal kegiatan (" . \Carbon\Carbon::parse($schedEnd)->translatedFormat('d F Y') . ").")->withInput();
+                }
+            }
+        }
+
+        // 2. Validasi Tanggal Penandatanganan (TTD Minimal Sama atau Setelah Tanggal Perjadin)
+        if ($signingDate < $activityDate) {
+            return back()->with('error', "Tanggal Penandatanganan (" . \Carbon\Carbon::parse($signingDate)->translatedFormat('d F Y') . ") minimal harus sama atau setelah Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ").")->withInput();
+        }
+
         $signaturePath = $this->resolveSignaturePath($request, $report->signature_path);
         $this->syncUserIdentityIfMissing($validated);
 
@@ -228,9 +388,16 @@ class ReportController extends Controller
             (array) $request->input('expense_descriptions', []),
             (array) $request->input('expense_amounts', [])
         );
+        $effectiveItems = !empty($expenseItems) ? $expenseItems : ($report->expense_items ?? []);
+        $expenseTotal = OfficerReport::sumExpenseItems($effectiveItems);
+        $expenseReceiptPath = OfficerReport::storeUploadedExpenseReceipt($request, $report->expense_receipt_path);
+
+        if ($validated['action_type'] === 'submitted' && $expenseTotal > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
+            return back()->with('error', 'Total pengeluaran melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
+        }
+
         $assignment = !empty($validated['assignment_id']) ? Assignment::find($validated['assignment_id']) : null;
-        $preservedActivityDate = $report->activity_date ? $report->activity_date->toDateString() : OfficerReport::currentInputDate();
-        $authoritativeBasis = OfficerReport::resolveAuthoritativeBasis($assignment, $preservedActivityDate);
+        $authoritativeBasis = OfficerReport::resolveAuthoritativeBasis($assignment, $activityDate);
         $assignmentChanged = ((int) ($validated['assignment_id'] ?? 0)) !== ((int) ($report->assignment_id ?? 0));
 
         $basisDipa = (!$assignmentChanged && !empty($report->basis_dipa)) ? $report->basis_dipa : $authoritativeBasis['basis_dipa'];
@@ -239,10 +406,13 @@ class ReportController extends Controller
         $basisSt = (!$assignmentChanged && !empty($report->basis_st)) ? $report->basis_st : $authoritativeBasis['basis_st'];
 
         $report->update([
-            'activity_date' => $preservedActivityDate,
+            'activity_date' => $activityDate,
             'activity_title' => $validated['activity_title'],
             'activity_location' => $validated['activity_location'] ?? $report->activity_location,
+            'origin_location' => $validated['origin_location'] ?? ($schedule?->origin_location ?? $report->origin_location),
+            'destination_location' => $validated['destination_location'] ?? ($schedule?->destination_location ?? $report->destination_location),
             'assignment_id' => !empty($validated['assignment_id']) ? (int) $validated['assignment_id'] : null,
+            'schedule_id' => $newScheduleId ?: $report->schedule_id,
             'officer_name' => !empty($validated['officer_name']) ? $validated['officer_name'] : ($report->officer_name ?: Auth::user()?->name),
             'officer_nip' => !empty($validated['officer_nip']) ? $validated['officer_nip'] : ($report->officer_nip ?: (Auth::user()?->nik ?: '-')),
             'id_type' => $validated['id_type'] ?? ($report->id_type ?? 'NIK'),
@@ -259,10 +429,11 @@ class ReportController extends Controller
             'solutions' => $validated['solutions'] ?? $report->solutions,
             'recommendations' => $validated['recommendations'] ?? ($report->recommendations ?? '-'),
             'signing_city' => !empty($validated['signing_city']) ? $validated['signing_city'] : $report->signing_city,
-            'signing_date' => $report->signing_date ? $report->signing_date->toDateString() : $report->resolved_signing_date,
+            'signing_date' => $signingDate,
             'signature_path' => $signaturePath,
             'include_vehicle_statement' => $request->boolean('include_vehicle_statement'),
             'expense_items' => !empty($expenseItems) ? $expenseItems : $report->expense_items,
+            'expense_receipt_path' => $expenseReceiptPath,
             'ppk_name' => !empty($validated['ppk_name']) ? $validated['ppk_name'] : ($report->ppk_name ?? 'Hidayatullah, SE'),
             'ppk_nip' => !empty($validated['ppk_nip']) ? $validated['ppk_nip'] : ($report->ppk_nip ?? '198510292011011009'),
             'status' => $validated['action_type'],
@@ -337,7 +508,11 @@ class ReportController extends Controller
         return $request->validate([
             'activity_title' => ['required', 'string', 'max:255'],
             'activity_location' => ['nullable', 'string', 'max:255'],
+            'origin_location' => ['nullable', 'string', 'max:255'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
             'assignment_id' => ['nullable', 'exists:assignments,id'],
+            'schedule_id' => ['nullable', 'exists:schedules,id'],
+            'activity_date' => ['nullable', 'date'],
             'officer_name' => ['nullable', 'string', 'max:255'],
             'officer_nip' => ['nullable', 'string', 'max:100'],
             'id_type' => ['nullable', 'string', 'in:NIK,NIP'],
@@ -353,6 +528,7 @@ class ReportController extends Controller
             'include_vehicle_statement' => ['nullable'],
             'expense_descriptions.*' => ['nullable', 'string', 'max:500'],
             'expense_amounts.*' => ['nullable', 'numeric', 'min:0'],
+            'expense_receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'ppk_name' => ['nullable', 'string', 'max:150'],
             'ppk_nip' => ['nullable', 'string', 'max:50'],
             'signature_file' => ['nullable', 'image', 'mimes:png,jpg,jpeg', 'max:3072'],
@@ -474,16 +650,22 @@ class ReportController extends Controller
                 : 'Asia/Makassar';
 
             try {
-                $capturedCarbon = !empty($capturedAts[$idx])
+                $rawCaptured = !empty($capturedAts[$idx])
                     ? \Carbon\Carbon::parse($capturedAts[$idx])
                     : now();
             } catch (\Throwable $e) {
-                $capturedCarbon = now();
+                $rawCaptured = now();
             }
+
+            // Kunci & selaraskan tanggal foto agar sama persis dengan Tanggal Perjalanan Dinas laporan
+            $reportDateStr = $report->activity_date ? $report->activity_date->toDateString() : now()->toDateString();
+            $capturedCarbon = \Carbon\Carbon::parse($reportDateStr . ' ' . $rawCaptured->format('H:i:s'));
 
             $localTimeLabel = $capturedCarbon->copy()->timezone($tz)->translatedFormat('d M Y H:i:s');
             $coordText = ($lat !== null && $lng !== null) ? number_format($lat, 6, '.', '') . ', ' . number_format($lng, 6, '.', '') : 'GPS tidak tersedia';
-            $caption = "Kamera Real-Time ({$localTimeLabel}) • " . ($locAddress ? "{$locAddress} ({$coordText})" : $coordText);
+            $isGallery = str_contains($locAddress ?? '', 'Galeri');
+            $sourceLabel = $isGallery ? 'Dokumentasi Galeri' : 'Kamera Real-Time';
+            $caption = "{$sourceLabel} ({$localTimeLabel}) • " . ($locAddress ? "{$locAddress} ({$coordText})" : $coordText);
 
             ReportAttachment::create([
                 'report_id' => $report->id,

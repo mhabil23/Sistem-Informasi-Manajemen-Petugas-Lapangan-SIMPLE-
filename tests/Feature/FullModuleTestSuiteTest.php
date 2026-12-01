@@ -211,5 +211,47 @@ class FullModuleTestSuiteTest extends TestCase
             'description' => 'Administrator membuat akun uji coba.',
         ]);
     }
+
+    public function test_sidebar_field_progress_shows_red_rejection_badge_when_pending_exists(): void
+    {
+        $respondent = Respondent::create([
+            'name' => 'Dina Uji',
+            'family_head_name' => 'Dina Uji',
+            'address' => 'Lasusua',
+            'district' => 'Lasusua',
+            'phone' => '08123456789',
+            'agency' => 'Rumah Tangga',
+            'purpose' => 'Survei',
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'input_date' => now()->toDateString(),
+        ]);
+
+        // Initially 0 pending rejections -> badge is hidden (d-none)
+        $dashEmpty = $this->actingAs($this->admin)->get(route('admin.dashboard'));
+        $dashEmpty->assertOk();
+        $dashEmpty->assertSee('sidebarFieldRejectionBadge');
+        $dashEmpty->assertSee('sp-nav-badge d-none', false);
+
+        // Create 1 pending rejection
+        \App\Models\RespondentRejection::create([
+            'rejection_number' => 'BA-TOLAK-TEST-01',
+            'respondent_id' => $respondent->id,
+            'assignment_id' => $this->assignment->id,
+            'officer_id' => $this->petugas->id,
+            'rejection_date' => now()->toDateString(),
+            'reason' => 'Menolak Dikunjungi',
+            'signer_type' => 'respondent',
+            'status' => \App\Models\RespondentRejection::STATUS_PENDING,
+        ]);
+
+        $dashWithRej = $this->actingAs($this->admin)->get(route('admin.dashboard'));
+        $dashWithRej->assertOk();
+        $dashWithRej->assertSee('sp-nav-badge d-inline-flex', false);
+
+        // Poll endpoint returns pending_rejections_count: 1
+        $pollRes = $this->actingAs($this->admin)->getJson(route('admin.notifications.poll'));
+        $pollRes->assertOk()->assertJsonFragment(['pending_rejections_count' => 1]);
+    }
 }
 

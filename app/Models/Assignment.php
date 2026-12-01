@@ -28,6 +28,7 @@ class Assignment extends Model
         'st_date',
         'basis_st',
         'target_respondents',
+        'activity_roles',
         'status',
         'is_enabled_by_admin',
         'created_by',
@@ -40,8 +41,27 @@ class Assignment extends Model
             'end_date' => 'date',
             'st_date' => 'date',
             'target_respondents' => 'integer',
+            'activity_roles' => 'array',
             'is_enabled_by_admin' => 'boolean',
         ];
+    }
+
+    /**
+     * Configured survey roles (2 or 3 roles) available for this activity.
+     *
+     * @return array<int, string>
+     */
+    public function getConfiguredRolesAttribute(): array
+    {
+        $configured = $this->activity_roles;
+        if (!empty($configured) && is_array($configured)) {
+            $normalized = AssignmentOfficer::normalizeRoles($configured);
+            if (!empty($normalized)) {
+                return $normalized;
+            }
+        }
+
+        return array_keys(AssignmentOfficer::SURVEY_ROLE_OPTIONS);
     }
 
     public static function visibilityService(): AssignmentVisibilityService
@@ -98,7 +118,7 @@ class Assignment extends Model
     {
         return $this->belongsToMany(User::class, 'assignment_officers', 'assignment_id', 'user_id')
                     ->withTrashed()
-                    ->withPivot(['id', 'specific_task', 'activity_role', 'status', 'progress_notes'])
+                    ->withPivot(['id', 'member_type', 'specific_task', 'activity_role', 'activity_roles', 'is_active', 'status', 'progress_notes'])
                     ->withTimestamps();
     }
 
@@ -144,7 +164,14 @@ class Assignment extends Model
             ->join('users', 'assignment_officers.user_id', '=', 'users.id')
             ->whereNull('users.deleted_at')
             ->where('users.status', 'active')
-            ->select('assignment_officers.assignment_id', 'users.id', 'users.name', 'assignment_officers.activity_role')
+            ->where('assignment_officers.is_active', true)
+            ->select(
+                'assignment_officers.assignment_id',
+                'users.id',
+                'users.name',
+                'assignment_officers.activity_role',
+                'assignment_officers.activity_roles'
+            )
             ->get();
 
         $respOfficers = DB::table('respondents')
@@ -152,7 +179,13 @@ class Assignment extends Model
             ->whereNull('users.deleted_at')
             ->where('users.status', 'active')
             ->whereNotNull('respondents.assignment_id')
-            ->select('respondents.assignment_id', 'users.id', 'users.name', DB::raw("'PCL' as activity_role"))
+            ->select(
+                'respondents.assignment_id',
+                'users.id',
+                'users.name',
+                DB::raw("'PPL' as activity_role"),
+                DB::raw("NULL as activity_roles")
+            )
             ->distinct()
             ->get();
 
@@ -163,11 +196,23 @@ class Assignment extends Model
 
         foreach ($pivotOfficers->concat($respOfficers)->unique(fn($item) => $item->assignment_id . '_' . $item->id)->sortBy('name') as $row) {
             if (isset($map[$row->assignment_id])) {
-                $roleLabel = !empty($row->activity_role) ? ' (' . $row->activity_role . ')' : ' (PCL)';
+                $decodedRoles = is_string($row->activity_roles)
+                    ? json_decode($row->activity_roles, true)
+                    : $row->activity_roles;
+                $rolesList = AssignmentOfficer::resolveRolesForRow(
+                    is_array($decodedRoles) ? $decodedRoles : null,
+                    $row->activity_role ?? null
+                );
+                $shortLabels = array_map(
+                    fn(string $r) => AssignmentOfficer::roleBadgeMeta($r)['short_label'],
+                    $rolesList
+                );
+                $roleLabel = ' (' . implode(', ', $shortLabels) . ')';
                 $map[$row->assignment_id][] = [
                     'id' => (int) $row->id,
                     'name' => $row->name . $roleLabel,
-                    'activity_role' => $row->activity_role ?? 'PCL',
+                    'activity_role' => implode(', ', $rolesList),
+                    'activity_roles' => $rolesList,
                 ];
             }
         }

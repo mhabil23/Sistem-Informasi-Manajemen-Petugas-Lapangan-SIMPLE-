@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Assignment;
+use App\Models\OfficerReport;
 use App\Models\Schedule;
+use App\Models\ScheduleOfficer;
 use App\Models\User;
 use App\Services\GoogleSheetService;
 use App\Services\SimpleExcelParser;
@@ -28,7 +30,7 @@ class ScheduleController extends Controller
 
     public function index(Request $request)
     {
-        $query = Schedule::with(['assignment', 'officer']);
+        $query = Schedule::with(['assignment', 'officer', 'scheduleOfficers.user']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -50,19 +52,31 @@ class ScheduleController extends Controller
             $query->where('assignment_id', $assignmentId);
         }
 
+        if ($agenda = $request->input('agenda')) {
+            $query->where('title', $agenda);
+        }
+
         if ($roleInput = $request->input('officer_role') ?: $request->input('officer_id')) {
             $targetRole = strtoupper(trim(str_replace('role:', '', $roleInput)));
             if ($targetRole === 'PML') {
                 // Hanya PML (Pegawai / Pengawas)
-                $pmlIds = User::where('role', 'pegawai')->pluck('id');
-                $query->whereIn('officer_id', $pmlIds);
+                $pmlIds = User::whereIn('role', ['pegawai', 'admin', 'pimpinan'])->pluck('id');
+                $query->where(function ($q) use ($pmlIds) {
+                    $q->whereIn('officer_id', $pmlIds)
+                      ->orWhereHas('scheduleOfficers', function ($sq) {
+                          $sq->where('activity_role', 'like', '%PML%');
+                      });
+                });
             } elseif ($targetRole === 'PPL') {
                 // Hanya PPL (Petugas Pendata / Pemetaan Lapangan)
-                $pplIds = User::where('role', 'petugas')->where(function ($q) {
-                    $q->where('position', 'like', '%pemetaan%')
-                      ->orWhere('position', 'like', '%ppl%');
-                })->pluck('id');
-                $query->whereIn('officer_id', $pplIds);
+                $pplIds = User::where('role', 'petugas')->pluck('id');
+                $query->where(function ($q) use ($pplIds) {
+                    $q->whereIn('officer_id', $pplIds)
+                      ->orWhereHas('scheduleOfficers', function ($sq) {
+                          $sq->where('activity_role', 'like', '%PPL%')
+                             ->orWhere('activity_role', 'like', '%PCL%');
+                      });
+                });
             } elseif ($targetRole === 'PCL') {
                 // Hanya PCL (Pencacah Lapangan)
                 $pclIds = User::where('role', 'petugas')->where(function ($q) {
@@ -72,28 +86,42 @@ class ScheduleController extends Controller
                              ->where('position', 'not like', '%ppl%');
                       });
                 })->pluck('id');
-                $query->whereIn('officer_id', $pclIds);
+                $query->where(function ($q) use ($pclIds) {
+                    $q->whereIn('officer_id', $pclIds)
+                      ->orWhereHas('scheduleOfficers', function ($sq) {
+                          $sq->where('activity_role', 'like', '%PCL%')
+                             ->orWhere('activity_role', 'like', '%PPL%');
+                      });
+                });
             } elseif ($targetRole === 'PETUGAS_LAPANGAN' || $targetRole === 'HANYA_PETUGAS_LAPANGAN') {
                 // Hanya Petugas Lapangan (PCL & PPL / role: petugas)
                 $fieldOfficerIds = User::where('role', 'petugas')->pluck('id');
-                $query->whereIn('officer_id', $fieldOfficerIds);
+                $query->where(function ($q) use ($fieldOfficerIds) {
+                    $q->whereIn('officer_id', $fieldOfficerIds)
+                      ->orWhereHas('scheduleOfficers', function ($sq) {
+                          $sq->whereIn('member_type', ['mitra', 'Mitra']);
+                      });
+                });
             } elseif ($targetRole === 'PPL_PML' || $targetRole === 'PPL_DAN_PML') {
                 // PPL & PML
-                $pplPmlIds = User::where(function ($q) {
-                    $q->where('role', 'pegawai')
-                      ->orWhere(function ($sq) {
-                          $sq->where('role', 'petugas')
-                             ->where(function ($ssq) {
-                                 $ssq->where('position', 'like', '%pemetaan%')
-                                     ->orWhere('position', 'like', '%ppl%');
-                             });
+                $pplPmlIds = User::whereIn('role', ['pegawai', 'petugas', 'admin', 'pimpinan'])->pluck('id');
+                $query->where(function ($q) use ($pplPmlIds) {
+                    $q->whereIn('officer_id', $pplPmlIds)
+                      ->orWhereHas('scheduleOfficers', function ($sq) {
+                          $sq->where('activity_role', 'like', '%PPL%')
+                             ->orWhere('activity_role', 'like', '%PCL%')
+                             ->orWhere('activity_role', 'like', '%PML%');
                       });
-                })->pluck('id');
-                $query->whereIn('officer_id', $pplPmlIds);
+                });
             } elseif ($targetRole === 'SELURUH' || $targetRole === 'SELURUH_PETUGAS' || $targetRole === 'ALL') {
                 // Seluruh Petugas (tidak membatasi role tertentu / tampilkan semua)
             } elseif (is_numeric($roleInput)) {
-                $query->where('officer_id', $roleInput);
+                $query->where(function ($q) use ($roleInput) {
+                    $q->where('officer_id', $roleInput)
+                      ->orWhereHas('scheduleOfficers', function ($sq) use ($roleInput) {
+                          $sq->where('user_id', $roleInput);
+                      });
+                });
             }
         }
 
@@ -105,8 +133,10 @@ class ScheduleController extends Controller
         $schedules = $query->orderBy('start_time', 'asc')->paginate(10)->withQueryString();
 
         $assignments = Assignment::orderBy('title')->get();
+        $agendaItems = Schedule::select('title', 'assignment_id')->distinct()->orderBy('title')->get();
         $officers = User::fieldStaff()->where('status', 'active')->orderBy('name')->get();
         $assignmentOfficersMap = Assignment::getInvolvedOfficersMap();
+        $basisDefaults = OfficerReport::getMasterBasisSettings();
 
         return view('admin.schedules.index', compact(
             'schedules',
@@ -115,8 +145,10 @@ class ScheduleController extends Controller
             'totalInProgress',
             'totalCompleted',
             'assignments',
+            'agendaItems',
             'officers',
-            'assignmentOfficersMap'
+            'assignmentOfficersMap',
+            'basisDefaults'
         ));
     }
 
@@ -126,23 +158,103 @@ class ScheduleController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'assignment_id' => ['nullable', 'exists:assignments,id'],
             'officer_id' => ['nullable', 'exists:users,id'],
+            'officer_ids' => ['nullable', 'array'],
+            'officer_ids.*' => ['exists:users,id'],
+            'officer_group' => ['nullable', 'string'],
             'start_time' => ['required', 'date'],
             'end_time' => ['required', 'date', 'after:start_time'],
-            'location' => ['required', 'string', 'max:255'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'origin_location' => ['nullable', 'string', 'max:255'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'status' => ['required', Rule::in(['scheduled', 'in_progress', 'completed', 'cancelled'])],
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'sample_quota' => ['nullable', 'integer', 'min:0'],
+            'sample_unit' => ['nullable', 'string', 'max:50'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
+            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'basis_dipa' => ['nullable', 'string', 'max:1000'],
+            'st_number' => ['nullable', 'string', 'max:150'],
+            'st_date' => ['nullable', 'date'],
+            'basis_st' => ['nullable', 'string', 'max:1000'],
         ], [
             'title.required' => 'Judul jadwal kegiatan wajib diisi.',
             'start_time.required' => 'Waktu mulai kegiatan wajib diisi.',
             'end_time.required' => 'Waktu selesai kegiatan wajib diisi.',
             'end_time.after' => 'Waktu selesai harus setelah waktu mulai.',
-            'location.required' => 'Lokasi kegiatan wajib diisi.',
         ]);
 
+        $validated['origin_location'] = !empty($validated['origin_location']) ? trim($validated['origin_location']) : 'Kantor BPS Kabupaten Kolaka Utara';
+        $validated['destination_location'] = !empty($validated['destination_location']) ? trim($validated['destination_location']) : ($validated['location'] ?? 'Wilayah Tugas');
+        $validated['location'] = $validated['destination_location'] ? ($validated['origin_location'] . ' → ' . $validated['destination_location']) : $validated['origin_location'];
+
         $validated['officer_status'] = $validated['officer_status'] ?? 'active';
+        $validated['sample_quota'] = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
+        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
+        $validated['perjadin_quota'] = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
+        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
 
         $schedule = Schedule::create($validated);
+
+        // Sinkronisasi Dasar Pelaksanaan (DIPA & Surat Tugas) ke Kegiatan Terkait
+        $basisDipa = trim((string) ($request->input('basis_dipa') ?? ''));
+        $stNumber = trim((string) ($request->input('st_number') ?? ''));
+        $stDate = $request->input('st_date');
+        $basisSt = trim((string) ($request->input('basis_st') ?? ''));
+
+        if (!empty($validated['assignment_id']) && ($basisDipa !== '' || $stNumber !== '' || !empty($stDate) || $basisSt !== '')) {
+            $linkedAssignment = Assignment::find($validated['assignment_id']);
+            if ($linkedAssignment) {
+                $updateData = [];
+                if ($basisDipa !== '') $updateData['basis_dipa'] = $basisDipa;
+                if ($stNumber !== '') $updateData['st_number'] = $stNumber;
+                if (!empty($stDate)) $updateData['st_date'] = $stDate;
+                if ($basisSt !== '') $updateData['basis_st'] = $basisSt;
+                if (!empty($updateData)) {
+                    $linkedAssignment->update($updateData);
+                }
+            }
+        }
+
+        // Alokasi otomatis anggota petugas ke jadwal
+        $targetUserIds = [];
+        if (!empty($validated['officer_ids'])) {
+            $targetUserIds = $validated['officer_ids'];
+        } elseif (!empty($validated['officer_id'])) {
+            $targetUserIds = [$validated['officer_id']];
+        }
+
+        $userRolesMap = [];
+        if (!empty($validated['officer_group'])) {
+            $assignment = !empty($validated['assignment_id'])
+                ? Assignment::with('assignmentOfficers.user')->find($validated['assignment_id'])
+                : null;
+            [$groupUserIds, $userRolesMap] = $this->resolveGroupOfficers($assignment, $validated['officer_group']);
+            $targetUserIds = array_merge($targetUserIds, $groupUserIds);
+        }
+
+        $targetUserIds = array_unique(array_filter($targetUserIds));
+        foreach ($targetUserIds as $uId) {
+            $u = User::find($uId);
+            if (!$u) continue;
+            $isOrganik = in_array($u->role, ['pegawai', 'admin', 'pimpinan'], true);
+            $memberType = $isOrganik ? 'organik' : 'mitra';
+            $activityRole = $userRolesMap[$uId] ?? ($isOrganik ? 'PML' : 'PPL');
+            ScheduleOfficer::updateOrInsert(
+                ['schedule_id' => $schedule->id, 'user_id' => $uId],
+                [
+                    'member_type' => $memberType,
+                    'activity_role' => $activityRole,
+                    'sample_quota' => $schedule->sample_quota ?? 0,
+                    'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
+                    'perjadin_quota' => $schedule->perjadin_quota ?? 1,
+                    'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        }
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->insert('schedules', [
@@ -156,6 +268,10 @@ class ScheduleController extends Controller
                 'notes' => $schedule->notes ?? '',
                 'status' => $schedule->status,
                 'officer_status' => $schedule->officer_status ?? 'active',
+                'sample_quota' => $schedule->sample_quota ?? 0,
+                'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
+                'perjadin_quota' => $schedule->perjadin_quota ?? 1,
+                'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
                 'created_at' => now()->toISOString(),
                 'updated_at' => now()->toISOString(),
             ]);
@@ -178,15 +294,44 @@ class ScheduleController extends Controller
             'officer_id' => ['nullable', 'exists:users,id'],
             'start_time' => ['required', 'date'],
             'end_time' => ['required', 'date', 'after:start_time'],
-            'location' => ['required', 'string', 'max:255'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'origin_location' => ['nullable', 'string', 'max:255'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'status' => ['required', Rule::in(['scheduled', 'in_progress', 'completed', 'cancelled'])],
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
+            'sample_quota' => ['nullable', 'integer', 'min:0'],
+            'sample_unit' => ['nullable', 'string', 'max:50'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
+            'perjadin_unit' => ['nullable', 'string', 'max:20'],
         ]);
 
+        if (!empty($validated['origin_location']) || !empty($validated['destination_location'])) {
+            $orig = !empty($validated['origin_location']) ? trim($validated['origin_location']) : ($schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara');
+            $dest = !empty($validated['destination_location']) ? trim($validated['destination_location']) : ($schedule->destination_location ?: ($validated['location'] ?? 'Wilayah Tugas'));
+            $validated['origin_location'] = $orig;
+            $validated['destination_location'] = $dest;
+            $validated['location'] = $dest ? ($orig . ' → ' . $dest) : $orig;
+        }
+
         $validated['officer_status'] = $validated['officer_status'] ?? 'active';
+        $validated['sample_quota'] = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
+        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
+        $validated['perjadin_quota'] = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
+        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
 
         $schedule->update($validated);
+
+        $syncedCount = 0;
+        if ($request->boolean('sync_to_officers')) {
+            $syncedCount = $schedule->scheduleOfficers()->update([
+                'sample_quota' => $validated['sample_quota'],
+                'sample_unit' => $validated['sample_unit'],
+                'perjadin_quota' => $validated['perjadin_quota'],
+                'perjadin_unit' => $validated['perjadin_unit'],
+                'updated_at' => now(),
+            ]);
+        }
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->update('schedules', $schedule->id, [
@@ -199,6 +344,10 @@ class ScheduleController extends Controller
                 'notes' => $schedule->notes ?? '',
                 'status' => $schedule->status,
                 'officer_status' => $schedule->officer_status ?? 'active',
+                'sample_quota' => $schedule->sample_quota ?? 0,
+                'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
+                'perjadin_quota' => $schedule->perjadin_quota ?? 1,
+                'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
                 'updated_at' => now()->toISOString(),
             ]);
         }
@@ -206,10 +355,368 @@ class ScheduleController extends Controller
         ActivityLog::log(
             'update',
             'schedules',
-            "Memperbarui jadwal kegiatan: {$schedule->title}."
+            "Memperbarui jadwal kegiatan: {$schedule->title}" . ($syncedCount > 0 ? " dan menyinkronkan jatah ke {$syncedCount} petugas." : ".")
         );
 
-        return back()->with('success', "Jadwal '{$schedule->title}' berhasil diperbarui!");
+        $msg = "Jadwal '{$schedule->title}' berhasil diperbarui" . ($syncedCount > 0 ? " dan jatah sampel/perjadin berhasil disinkronkan ke {$syncedCount} petugas!" : "!");
+        return back()->with('success', $msg);
+    }
+
+    public function show(Schedule $schedule)
+    {
+        $schedule->load(['assignment.assignmentOfficers.user', 'scheduleOfficers.user', 'officer']);
+
+        // Auto-seed if legacy schedule had officer_id but no scheduleOfficers yet
+        if ($schedule->officer_id && $schedule->scheduleOfficers->isEmpty()) {
+            $user = User::find($schedule->officer_id);
+            if ($user) {
+                $memberType = in_array($user->role, ['pegawai', 'admin', 'pimpinan']) ? 'organik' : 'mitra';
+                $activityRole = ($user->field_role === 'PML') ? 'PML' : 'PPL';
+                ScheduleOfficer::updateOrInsert(
+                    ['schedule_id' => $schedule->id, 'user_id' => $user->id],
+                    [
+                        'member_type' => $memberType,
+                        'activity_role' => $activityRole,
+                        'sample_quota' => $schedule->sample_quota ?? 0,
+                        'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
+                        'perjadin_quota' => $schedule->perjadin_quota ?? 1,
+                        'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
+                        'is_active' => true,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
+                );
+                $schedule->load('scheduleOfficers.user');
+            }
+        }
+
+        $assignments = Assignment::orderBy('title')->get();
+        $officers = User::fieldStaff()->where('status', 'active')->orderBy('name')->get();
+        $organikOfficers = User::whereIn('role', ['pegawai', 'admin', 'pimpinan'])
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->get();
+        $assignmentOfficersMap = Assignment::getInvolvedOfficersMap();
+
+        // Hitung estimasi jumlah petugas per kelompok role (PPL, PML, Pengawas Kab.) dan sisa yang belum masuk jadwal
+        $existingScheduleUserIds = $schedule->scheduleOfficers->pluck('user_id')->map(fn($id) => (int) $id)->toArray();
+        $asgn = $schedule->assignment;
+        $pplCount = 0;
+        $pmlCount = 0;
+        $pengawasCount = 0;
+        $totalGroupCount = 0;
+        $pplRemaining = 0;
+        $pmlRemaining = 0;
+        $pengawasRemaining = 0;
+        $totalRemaining = 0;
+        $fromMaster = false;
+
+        if ($asgn && $asgn->assignmentOfficers->isNotEmpty()) {
+            foreach ($asgn->assignmentOfficers as $ao) {
+                if (!$ao->is_active || !$ao->user) continue;
+                $rolesUpper = array_map('strtoupper', $ao->roles_list);
+                $roleText = strtoupper(($ao->activity_role ?? '') . ' ' . implode(' ', $rolesUpper) . ' ' . ($ao->specific_task ?? ''));
+
+                $isExplicitPpl = in_array('PPL', $rolesUpper, true) || in_array('PCL', $rolesUpper, true);
+                $isExplicitPml = in_array('PML', $rolesUpper, true);
+                $isExplicitPengawas = in_array('PENGAWAS KABUPATEN', $rolesUpper, true) || in_array('PSMS', $rolesUpper, true);
+
+                if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
+                    $isUserPml = in_array($ao->user->role, ['pegawai', 'admin', 'pimpinan'], true);
+                    $isUserPpl = ($ao->user->role === 'petugas');
+                    $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH') || $isUserPpl;
+                    $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
+                    $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA') || $isUserPml);
+                }
+
+                $isInSchedule = in_array((int) $ao->user_id, $existingScheduleUserIds, true);
+
+                if ($isExplicitPpl) {
+                    $pplCount++;
+                    if (!$isInSchedule) $pplRemaining++;
+                }
+                if ($isExplicitPml) {
+                    $pmlCount++;
+                    if (!$isInSchedule) $pmlRemaining++;
+                }
+                if ($isExplicitPengawas) {
+                    $pengawasCount++;
+                    if (!$isInSchedule) $pengawasRemaining++;
+                }
+                $totalGroupCount++;
+                if (!$isInSchedule) $totalRemaining++;
+            }
+        } else {
+            // Jika kegiatan belum memiliki alokasi petugas, hitung dari master pengguna aktif
+            $fromMaster = true;
+            $pplUsers = User::where('role', 'petugas')->where('status', 'active')->pluck('id')->map(fn($id) => (int) $id)->toArray();
+            $pmlUsers = User::whereIn('role', ['pegawai', 'admin'])->where('status', 'active')->pluck('id')->map(fn($id) => (int) $id)->toArray();
+
+            $pplCount = count($pplUsers);
+            $pmlCount = count($pmlUsers);
+            $pengawasCount = $pmlCount;
+            $totalGroupCount = $pplCount + $pmlCount;
+
+            $pplRemaining = count(array_diff($pplUsers, $existingScheduleUserIds));
+            $pmlRemaining = count(array_diff($pmlUsers, $existingScheduleUserIds));
+            $pengawasRemaining = $pmlRemaining;
+            $totalRemaining = $pplRemaining + $pmlRemaining;
+        }
+
+        $groupCounts = [
+            'ppl' => $pplCount,
+            'pml' => $pmlCount,
+            'pengawas' => $pengawasCount,
+            'total' => $totalGroupCount,
+            'ppl_remaining' => $pplRemaining,
+            'pml_remaining' => $pmlRemaining,
+            'pengawas_remaining' => $pengawasRemaining,
+            'ppl_pml_remaining' => $pplRemaining + $pmlRemaining,
+            'total_remaining' => $totalRemaining,
+            'from_master' => $fromMaster,
+        ];
+
+        return view('admin.schedules.show', compact('schedule', 'assignments', 'officers', 'organikOfficers', 'assignmentOfficersMap', 'groupCounts'));
+    }
+
+    /**
+     * Resolve user IDs and role mapping for a target officer group ('all_ppl', 'all_pml', 'all_pengawas', 'ppl_pml', 'all_officers').
+     *
+     * @return array{0: array<int, int>, 1: array<int, string>}
+     */
+    private function resolveGroupOfficers(?Assignment $assignment, string $group): array
+    {
+        $group = strtolower(trim($group));
+        $targetUserIds = [];
+        $userRolesMap = [];
+
+        if ($assignment) {
+            $assignment->loadMissing('assignmentOfficers.user');
+        }
+
+        if ($assignment && $assignment->assignmentOfficers->isNotEmpty()) {
+            foreach ($assignment->assignmentOfficers as $ao) {
+                if (!$ao->is_active || !$ao->user) {
+                    continue;
+                }
+
+                $rolesList = $ao->roles_list;
+                $rolesUpper = array_map('strtoupper', $rolesList);
+                $roleText = strtoupper(($ao->activity_role ?? '') . ' ' . implode(' ', $rolesList) . ' ' . ($ao->specific_task ?? ''));
+
+                $isExplicitPpl = in_array('PPL', $rolesUpper, true) || in_array('PCL', $rolesUpper, true);
+                $isExplicitPml = in_array('PML', $rolesUpper, true);
+                $isExplicitPengawas = in_array('PENGAWAS KABUPATEN', $rolesUpper, true) || in_array('PSMS', $rolesUpper, true);
+
+                if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
+                    $isUserPml = in_array($ao->user->role, ['pegawai', 'admin', 'pimpinan'], true);
+                    $isUserPpl = ($ao->user->role === 'petugas');
+                    $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH') || $isUserPpl;
+                    $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
+                    $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA') || $isUserPml);
+                }
+
+                if ($group === 'all_ppl' && $isExplicitPpl) {
+                    $targetUserIds[] = $ao->user_id;
+                    $userRolesMap[$ao->user_id] = 'PPL';
+                } elseif ($group === 'all_pml' && $isExplicitPml) {
+                    $targetUserIds[] = $ao->user_id;
+                    $userRolesMap[$ao->user_id] = 'PML';
+                } elseif ($group === 'all_pengawas' && $isExplicitPengawas) {
+                    $targetUserIds[] = $ao->user_id;
+                    $userRolesMap[$ao->user_id] = 'Pengawas Kabupaten';
+                } elseif ($group === 'ppl_pml' && ($isExplicitPpl || $isExplicitPml)) {
+                    $targetUserIds[] = $ao->user_id;
+                    $userRolesMap[$ao->user_id] = $isExplicitPml ? 'PML' : 'PPL';
+                } elseif ($group === 'all_officers') {
+                    $targetUserIds[] = $ao->user_id;
+                    $userRolesMap[$ao->user_id] = $rolesList[0] ?? ($isExplicitPengawas ? 'Pengawas Kabupaten' : ($isExplicitPml ? 'PML' : 'PPL'));
+                }
+            }
+        }
+
+        if (empty($targetUserIds)) {
+            $query = User::where('status', 'active');
+            if ($group === 'all_ppl') {
+                $query->where('role', 'petugas');
+            } elseif ($group === 'all_pml' || $group === 'all_pengawas') {
+                $query->whereIn('role', ['pegawai', 'admin']);
+            } else {
+                $query->whereIn('role', ['petugas', 'pegawai', 'admin']);
+            }
+            $fallbackUsers = $query->get();
+
+            foreach ($fallbackUsers as $fu) {
+                $targetUserIds[] = $fu->id;
+                $isPegawai = in_array($fu->role, ['pegawai', 'admin', 'pimpinan'], true);
+                $roleLabel = $group === 'all_pengawas' ? 'Pengawas Kabupaten' : ($isPegawai ? 'PML' : 'PPL');
+                $userRolesMap[$fu->id] = $roleLabel;
+
+                if ($assignment) {
+                    \App\Models\AssignmentOfficer::firstOrCreate(
+                        ['assignment_id' => $assignment->id, 'user_id' => $fu->id],
+                        [
+                            'member_type' => $isPegawai ? 'Organik' : 'Mitra',
+                            'activity_role' => $roleLabel,
+                            'activity_roles' => [$roleLabel],
+                            'is_active' => true,
+                            'status' => 'pending',
+                            'specific_task' => $roleLabel === 'Pengawas Kabupaten'
+                                ? 'Pengawas Kabupaten'
+                                : ($isPegawai ? 'Pemeriksa / Pengawas Lapangan' : 'Petugas Pendata Lapangan'),
+                        ]
+                    );
+                }
+            }
+        }
+
+        return [array_unique(array_filter($targetUserIds)), $userRolesMap];
+    }
+
+    /**
+     * Tambah petugas ke jadwal (dukungan Tarik Cepat PPL / PML / Pengawas / PPL+PML / Semua Petugas / Satuan Organik)
+     */
+    public function addOfficers(Request $request, Schedule $schedule)
+    {
+        $validated = $request->validate([
+            'officer_mode' => ['required', 'string', Rule::in(['group', 'specific'])],
+            'officer_group' => ['nullable', 'string', Rule::in(['all_ppl', 'all_pml', 'all_pengawas', 'ppl_pml', 'all_officers'])],
+            'user_ids' => ['nullable', 'array'],
+            'user_ids.*' => ['exists:users,id'],
+            'user_id' => ['nullable', 'exists:users,id'],
+            'sample_quota' => ['nullable', 'integer', 'min:0'],
+            'sample_unit' => ['nullable', 'string', 'max:50'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
+            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $sampleQuota = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
+        $sampleUnit = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
+        $perjadinQuota = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
+        $perjadinUnit = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
+
+        $targetUserIds = [];
+        $userRolesMap = [];
+
+        if ($validated['officer_mode'] === 'group' && !empty($validated['officer_group'])) {
+            if (!$schedule->assignment) {
+                return back()->with('error', 'Jadwal ini belum terikat dengan kegiatan spesifik untuk penarikan kelompok role.');
+            }
+            $assignment = $schedule->assignment()->with('assignmentOfficers.user')->first();
+            [$targetUserIds, $userRolesMap] = $this->resolveGroupOfficers($assignment, $validated['officer_group']);
+        } else {
+            if (!empty($validated['user_ids'])) {
+                $targetUserIds = $validated['user_ids'];
+            } elseif (!empty($validated['user_id'])) {
+                $targetUserIds = [$validated['user_id']];
+            }
+        }
+
+        $targetUserIds = array_unique(array_filter($targetUserIds));
+        if (empty($targetUserIds)) {
+            return back()->with('error', 'Tidak ada petugas yang dipilih atau ditemukan untuk ditambahkan ke jadwal.');
+        }
+
+        $addedCount = 0;
+        foreach ($targetUserIds as $uId) {
+            $user = User::find($uId);
+            if (!$user) continue;
+            $isOrganik = in_array($user->role, ['pegawai', 'admin', 'pimpinan'], true);
+            $memberType = $isOrganik ? 'organik' : 'mitra';
+            $activityRole = $userRolesMap[$uId] ?? ($isOrganik ? 'PML' : 'PPL');
+
+            ScheduleOfficer::updateOrInsert(
+                ['schedule_id' => $schedule->id, 'user_id' => $uId],
+                [
+                    'member_type' => $memberType,
+                    'activity_role' => $activityRole,
+                    'sample_quota' => $sampleQuota,
+                    'sample_unit' => $sampleUnit,
+                    'perjadin_quota' => $perjadinQuota,
+                    'perjadin_unit' => $perjadinUnit,
+                    'is_active' => true,
+                    'updated_at' => now(),
+                ]
+            );
+            $addedCount++;
+        }
+
+        ActivityLog::log(
+            'create',
+            'schedules',
+            "Menambahkan {$addedCount} petugas pada jadwal {$schedule->title}."
+        );
+
+        return back()->with('success', "Berhasil menambahkan {$addedCount} petugas pada jadwal '{$schedule->title}'!");
+    }
+
+    /**
+     * Edit / Nol-kan Jatah Petugas pada Jadwal (misal pegawai organik batal turun lapangan)
+     */
+    public function updateOfficerQuota(Request $request, Schedule $schedule, ScheduleOfficer $scheduleOfficer)
+    {
+        $validated = $request->validate([
+            'sample_quota' => ['required', 'integer', 'min:0'],
+            'sample_unit' => ['nullable', 'string', 'max:50'],
+            'perjadin_quota' => ['required', 'integer', 'min:0'],
+            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($scheduleOfficer->sample_unit ?? 'Rumah Tangga');
+        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($scheduleOfficer->perjadin_unit ?? 'OK');
+        $validated['is_active'] = $request->has('is_active') ? (bool) $request->input('is_active') : $scheduleOfficer->is_active;
+
+        $scheduleOfficer->update($validated);
+
+        $statusMsg = $scheduleOfficer->isZeroQuota()
+            ? "Jatah petugas {$scheduleOfficer->user->name} berhasil dinolkan (0) karena batal turun lapangan."
+            : "Alokasi jatah petugas {$scheduleOfficer->user->name} berhasil diperbarui.";
+
+        ActivityLog::log(
+            'update',
+            'schedules',
+            "Memperbarui alokasi jatah petugas {$scheduleOfficer->user->name} pada jadwal {$schedule->title} (Sampel: {$scheduleOfficer->sample_quota}, Perjadin: {$scheduleOfficer->perjadin_quota})."
+        );
+
+        return back()->with('success', $statusMsg);
+    }
+
+    /**
+     * Toggle status aktif petugas pada jadwal
+     */
+    public function toggleOfficerActive(Schedule $schedule, ScheduleOfficer $scheduleOfficer)
+    {
+        $newStatus = !$scheduleOfficer->is_active;
+        $scheduleOfficer->update(['is_active' => $newStatus]);
+
+        $statusLabel = $newStatus ? 'diaktifkan' : 'dinonaktifkan';
+
+        ActivityLog::log(
+            'update',
+            'schedules',
+            "Status penugasan petugas {$scheduleOfficer->user->name} pada jadwal {$schedule->title} {$statusLabel}."
+        );
+
+        return back()->with('success', "Petugas {$scheduleOfficer->user->name} berhasil {$statusLabel} pada agenda ini.");
+    }
+
+    /**
+     * Hapus petugas dari jadwal
+     */
+    public function removeOfficer(Schedule $schedule, ScheduleOfficer $scheduleOfficer)
+    {
+        $officerName = $scheduleOfficer->user ? $scheduleOfficer->user->name : 'Petugas';
+        $scheduleOfficer->delete();
+
+        ActivityLog::log(
+            'delete',
+            'schedules',
+            "Menghapus petugas {$officerName} dari jadwal {$schedule->title}."
+        );
+
+        return back()->with('success', "Petugas {$officerName} berhasil dihapus dari jadwal ini.");
     }
 
     public function destroy(Schedule $schedule)
@@ -416,6 +923,10 @@ class ScheduleController extends Controller
                     'notes' => $item['notes'],
                     'status' => $item['status'],
                     'officer_status' => $item['officer_status'] ?? 'active',
+                    'sample_quota' => $item['sample_quota'] ?? 0,
+                    'sample_unit' => $item['sample_unit'] ?? 'Rumah Tangga',
+                    'perjadin_quota' => $item['perjadin_quota'] ?? 1,
+                    'perjadin_unit' => $item['perjadin_unit'] ?? 'OK',
                 ]);
 
                 if ($this->sheetService->isConfigured()) {
@@ -556,6 +1067,19 @@ class ScheduleController extends Controller
             // Catatan
             $notes = $this->findColValue($row, ['catatan', 'perlengkapan', 'instruksi', 'keterangan', 'notes']);
 
+            // Jatah Sampel & Perjadin
+            $sampleQuotaVal = $this->findColValue($row, ['jumlahsampel', 'jmlsampel', 'sampel', 'targetsample', 'kuotasampel', 'target']);
+            $sampleQuota = is_numeric($sampleQuotaVal) ? max(0, (int) $sampleQuotaVal) : 0;
+
+            $sampleUnitVal = $this->findColValue($row, ['satuansampel', 'satuan', 'jenissampel', 'unit']);
+            $sampleUnit = !empty($sampleUnitVal) ? trim($sampleUnitVal) : 'Rumah Tangga';
+
+            $perjadinQuotaVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
+            $perjadinQuota = is_numeric($perjadinQuotaVal) ? max(0, (int) $perjadinQuotaVal) : 1;
+
+            $perjadinUnitVal = strtoupper(trim((string) $this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'], 'OK')));
+            $perjadinUnit = str_contains($perjadinUnitVal, 'OP') ? 'OP' : 'OK';
+
             $normalized[] = [
                 'no' => count($normalized) + 1,
                 'title' => $title,
@@ -573,6 +1097,10 @@ class ScheduleController extends Controller
                 'status_label' => $statusLabel,
                 'officer_status' => $officerStatus,
                 'officer_status_label' => $officerStatusLabel,
+                'sample_quota' => $sampleQuota,
+                'sample_unit' => $sampleUnit,
+                'perjadin_quota' => $perjadinQuota,
+                'perjadin_unit' => $perjadinUnit,
                 'notes' => $notes ?: '',
             ];
         }

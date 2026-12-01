@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\AdminNotification;
 use App\Models\Assignment;
 use App\Models\OfficerReport;
+use App\Models\Schedule;
 use App\Models\User;
 use App\Services\GoogleSheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -54,6 +55,25 @@ class ReportController extends Controller
             $query->where('assignment_id', $assignmentId);
         }
 
+        // Agenda (Schedule) Filter
+        if ($scheduleId = $request->input('schedule_id')) {
+            $sched = Schedule::find($scheduleId);
+            if ($sched) {
+                $query->where(function ($q) use ($sched) {
+                    $q->where('schedule_id', $sched->id)
+                      ->orWhere(function ($sq) use ($sched) {
+                          $sq->whereNull('schedule_id')
+                             ->where('activity_title', $sched->title);
+                          if ($sched->assignment_id) {
+                              $sq->where('assignment_id', $sched->assignment_id);
+                          }
+                      });
+                });
+            } else {
+                $query->where('schedule_id', $scheduleId);
+            }
+        }
+
         // Date Filter
         if ($dateFrom = $request->input('date_from')) {
             $query->whereDate('activity_date', '>=', $dateFrom);
@@ -98,6 +118,7 @@ class ReportController extends Controller
 
         $officers = User::fieldStaff()->where('status', 'active')->orderBy('name')->get();
         $assignments = Assignment::orderBy('title')->get();
+        $agendas = Schedule::orderBy('start_time', 'desc')->get();
         $basisSettings = OfficerReport::getMasterBasisSettings();
 
         return view('admin.reports.index', compact(
@@ -113,6 +134,7 @@ class ReportController extends Controller
             'autoOpenMode',
             'officers',
             'assignments',
+            'agendas',
             'basisSettings'
         ));
     }
@@ -256,6 +278,10 @@ class ReportController extends Controller
         $report->deleteAttachmentsByIds((array) $request->input('delete_attachment_ids', []));
 
         if (($validated['after_action'] ?? 'save') === 'approve') {
+            $report->refresh();
+            if ($report->hasMissingRequiredReceipt()) {
+                return back()->with('error', 'Perubahan isi laporan disimpan, namun belum dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.');
+            }
             $this->applyApproval($report, $validated['admin_notes'] ?? null, true);
 
             return back()->with('success', "Inputan laporan '{$report->activity_title}' berhasil diperbarui dan langsung di-ACC! Petugas kini dapat mengunduh PDF.");
@@ -290,6 +316,10 @@ class ReportController extends Controller
             'admin_notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        if ($report->hasMissingRequiredReceipt()) {
+            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan. Silakan lengkapi di menu Edit terlebih dahulu.");
+        }
+
         $this->applyApproval($report, $validated['admin_notes'] ?? null);
 
         return back()->with('success', "Laporan '{$report->activity_title}' telah di-ACC (Disetujui). Petugas sekarang dapat mengunduh PDF resmi.");
@@ -307,6 +337,10 @@ class ReportController extends Controller
         ], [
             'status.required' => 'Status verifikasi laporan wajib dipilih.',
         ]);
+
+        if ($validated['status'] === 'approved' && $report->hasMissingRequiredReceipt()) {
+            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.");
+        }
 
         $stNumber = array_key_exists('st_number', $validated) ? trim((string) $validated['st_number']) : $report->st_number;
         $stDate = array_key_exists('st_date', $validated) ? $validated['st_date'] : $report->st_date;
@@ -401,11 +435,19 @@ class ReportController extends Controller
 
         switch ($action) {
             case 'approve':
+                $skippedReceiptCount = 0;
                 foreach ($reports as $report) {
+                    if ($report->hasMissingRequiredReceipt()) {
+                        $skippedReceiptCount++;
+                        continue;
+                    }
                     $this->applyApproval($report);
                     $affectedCount++;
                 }
                 $msg = "Sebanyak {$affectedCount} laporan perjalanan dinas berhasil di-ACC (Disetujui)!";
+                if ($skippedReceiptCount > 0) {
+                    $msg .= " ({$skippedReceiptCount} laporan dilewati karena pengeluaran > Rp 170.000 belum melampirkan bukti nota/kuitansi).";
+                }
                 break;
 
             case 'delete':

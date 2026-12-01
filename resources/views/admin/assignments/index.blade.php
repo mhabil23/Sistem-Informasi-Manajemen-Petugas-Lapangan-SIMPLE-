@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
-@section('title', 'Kegiatan & Penugasan')
-@section('page_title', 'Kegiatan & Penugasan')
+@section('title', 'Survei & Sensus')
+@section('page_title', 'Survei & Sensus')
 
 @section('breadcrumb')
     <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}" class="text-decoration-none">Admin</a></li>
-    <li class="breadcrumb-item active" aria-current="page">Kegiatan &amp; Penugasan</li>
+    <li class="breadcrumb-item active" aria-current="page">Survei &amp; Sensus</li>
 @endsection
 
 @push('styles')
@@ -433,7 +433,7 @@
                             <a href="{{ route('admin.assignments.show', $item) }}" class="fw-bold text-dark text-decoration-none d-block text-truncate mb-0.5" style="font-size: 0.84rem;" title="{{ $item->title }}">
                                 {{ $item->title }}
                             </a>
-                            <div class="text-muted text-truncate" style="font-size: 0.7rem;" title="{{ $item->description }}">
+                            <div class="text-muted text-truncate mb-0" style="font-size: 0.7rem;" title="{{ $item->description }}">
                                 {{ $item->description ?: 'Tidak ada deskripsi tambahan.' }}
                             </div>
                         </td>
@@ -573,7 +573,7 @@
      MODAL BUAT KEGIATAN BARU
      ============================================================== -->
 <div class="modal fade" id="createAssignmentModal" tabindex="-1" aria-labelledby="createAssignmentModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
         <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
             <div class="modal-header bg-light border-bottom px-4 py-3">
                 <div class="d-flex align-items-center gap-2">
@@ -589,60 +589,89 @@
             <form method="POST" action="{{ route('admin.assignments.store') }}" enctype="multipart/form-data">
                 @csrf
                 <div class="modal-body p-4">
-                    <!-- Upload File Excel (Auto-Fill & Import Sampel) -->
-                    <div class="p-3 mb-3 rounded-4 border" style="background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border: 1.5px dashed #10b981 !important;">
-                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                            <label class="form-label small fw-bold text-success mb-0 d-flex align-items-center gap-1.5">
-                                <i class="bi bi-file-earmark-excel-fill fs-5 text-success"></i>
-                                <span>Upload File Excel / Spreadsheet (Auto-Fill &amp; Import Sampel)</span>
-                            </label>
-                            <div class="d-flex align-items-center gap-1.5">
-                                <a href="{{ route('admin.assignments.template.download', ['format' => 'xlsx']) }}" class="btn btn-sm btn-outline-success rounded-pill px-2.5 py-0.5 d-inline-flex align-items-center gap-1" style="font-size: 0.72rem;" title="Unduh Template Excel Kosong (.xlsx)">
-                                    <i class="bi bi-file-earmark-excel-fill"></i>
-                                    <span>Unduh Template (.xlsx)</span>
-                                </a>
-                                <a href="{{ route('admin.assignments.template.download', ['format' => 'csv']) }}" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1" style="font-size: 0.72rem;" title="Unduh Template CSV Kosong (.csv)">
-                                    <i class="bi bi-filetype-csv"></i>
-                                    <span>(.csv)</span>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="input-group input-group-sm">
-                            <input type="file" id="modalCreateExcelFile" name="excel_file" class="form-control" accept=".xlsx,.xls,.csv" onchange="previewAndAutoFillExcel()">
-                            <button type="button" class="btn btn-success px-3 fw-semibold" id="btnPreviewExcel" onclick="previewAndAutoFillExcel()">
-                                <i class="bi bi-magic me-1"></i> Baca File Excel
-                            </button>
-                        </div>
-                        <div class="form-text text-muted mt-1.5" style="font-size: 0.72rem;">
-                            <i class="bi bi-info-circle-fill text-success me-1"></i>Pilih file Excel (<code>.xlsx</code> / <code>.csv</code>). Sistem akan otomatis membaca judul kegiatan, DIPA, wilayah tugas, target kuota sampel, dan mencentang nama petugas.
-                        </div>
-
-                        <!-- Indicator Loading -->
-                        <div id="excelPreviewLoading" class="mt-2.5 d-none align-items-center gap-2 small">
-                            <div class="spinner-border spinner-border-sm text-success" role="status"></div>
-                            <span class="text-dark fw-medium" style="font-size: 0.78rem;">Sedang membaca dan menganalisis berkas Excel...</span>
-                        </div>
-
-                        <!-- Indicator Feedback Banner -->
-                        <div id="excelPreviewAlert" class="mt-2.5 d-none alert alert-success py-2 px-3 mb-0 rounded-3 small border-0 shadow-sm" style="font-size: 0.78rem; background-color: #d1fae5; color: #065f46;">
-                            <div class="d-flex align-items-start gap-2">
-                                <i class="bi bi-check-circle-fill text-success fs-6 mt-0.5"></i>
+                    <!-- METODE ALOKASI PETUGAS & SAMPEL: SEBELAH KIRI UPLOAD EXCEL, SEBELAH KANAN PILIH PETUGAS -->
+                    <div class="row g-3 mb-3">
+                        <!-- SEBELAH KIRI: Upload File Excel / Spreadsheet -->
+                        <div class="col-12 col-lg-6">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column justify-content-between" style="background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border: 1.5px dashed #10b981 !important;">
                                 <div>
-                                    <strong id="excelPreviewHeading">Berkas Excel Berhasil Dibaca!</strong>
-                                    <div id="excelPreviewText" class="mt-0.5"></div>
+                                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                        <label class="form-label small fw-bold text-success mb-0 d-flex align-items-center gap-1.5">
+                                            <i class="bi bi-file-earmark-excel-fill fs-5 text-success"></i>
+                                            <span>Upload File Excel (Opsi 1)</span>
+                                        </label>
+                                        <div class="d-flex align-items-center gap-1.5">
+                                            <a href="{{ route('admin.assignments.template.download', ['format' => 'xlsx']) }}" class="btn btn-sm btn-outline-success rounded-pill px-2.5 py-0.5 d-inline-flex align-items-center gap-1" style="font-size: 0.7rem;" title="Unduh Template Excel Kosong (.xlsx)">
+                                                <i class="bi bi-file-earmark-excel-fill"></i>
+                                                <span>Template (.xlsx)</span>
+                                            </a>
+                                            <a href="{{ route('admin.assignments.template.download', ['format' => 'csv']) }}" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0.5 d-inline-flex align-items-center gap-1" style="font-size: 0.7rem;" title="Unduh Template CSV Kosong (.csv)">
+                                                <i class="bi bi-filetype-csv"></i>
+                                                <span>(.csv)</span>
+                                            </a>
+                                        </div>
+                                    </div>
+                                    <div class="input-group input-group-sm mb-1.5">
+                                        <input type="file" id="modalCreateExcelFile" name="excel_file" class="form-control" accept=".xlsx,.xls,.csv" onchange="previewAndAutoFillExcel()">
+                                        <button type="button" class="btn btn-success px-3 fw-semibold" id="btnPreviewExcel" onclick="previewAndAutoFillExcel()">
+                                            <i class="bi bi-magic me-1"></i> Baca Excel
+                                        </button>
+                                    </div>
+                                    <div class="form-text text-muted" style="font-size: 0.71rem; line-height: 1.4;">
+                                        <i class="bi bi-info-circle-fill text-success me-1"></i>Pilih file Excel (<code>.xlsx</code> / <code>.csv</code>) untuk membaca data penugasan. Template telah memuat kolom <strong>Status, Role, Wilayah Asal, &amp; Wilayah Tugas</strong> yang langsung terpetakan ke tabel detail kegiatan.
+                                    </div>
+
+                                    <!-- Indicator Loading -->
+                                    <div id="excelPreviewLoading" class="mt-2 d-none align-items-center gap-2 small">
+                                        <div class="spinner-border spinner-border-sm text-success" role="status"></div>
+                                        <span class="text-dark fw-medium" style="font-size: 0.75rem;">Sedang membaca dan menganalisis berkas Excel...</span>
+                                    </div>
+
+                                    <!-- Indicator Feedback Banner -->
+                                    <div id="excelPreviewAlert" class="mt-2 d-none alert alert-success py-2 px-3 mb-0 rounded-3 small border-0 shadow-sm" style="font-size: 0.75rem; background-color: #d1fae5; color: #065f46;">
+                                        <div class="d-flex align-items-start gap-1.5">
+                                            <i class="bi bi-check-circle-fill text-success fs-6 mt-0.5"></i>
+                                            <div>
+                                                <strong id="excelPreviewHeading">Berkas Excel Berhasil Dibaca!</strong>
+                                                <div id="excelPreviewText" class="mt-0.5"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Indicator Error Banner -->
+                                    <div id="excelPreviewError" class="mt-2 d-none alert alert-danger py-2 px-3 mb-0 rounded-3 small border-0 shadow-sm" style="font-size: 0.75rem;">
+                                        <div class="d-flex align-items-start gap-1.5">
+                                            <i class="bi bi-exclamation-triangle-fill text-danger fs-6 mt-0.5"></i>
+                                            <div>
+                                                <strong>Gagal Membaca File:</strong>
+                                                <div id="excelPreviewErrorText" class="mt-0.5"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-2 pt-2 border-top border-success-subtle text-muted d-flex align-items-center gap-1.5" style="font-size: 0.71rem;">
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-1.5 py-0.5 rounded-pill">Fleksibel</span>
+                                    <span>Bisa upload saja, atau pilih petugas saja tanpa upload, atau gunakan keduanya sekaligus.</span>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Indicator Error Banner -->
-                        <div id="excelPreviewError" class="mt-2.5 d-none alert alert-danger py-2 px-3 mb-0 rounded-3 small border-0 shadow-sm" style="font-size: 0.78rem;">
-                            <div class="d-flex align-items-start gap-2">
-                                <i class="bi bi-exclamation-triangle-fill text-danger fs-6 mt-0.5"></i>
-                                <div>
-                                    <strong>Gagal Membaca File:</strong>
-                                    <div id="excelPreviewErrorText" class="mt-0.5"></div>
-                                </div>
-                            </div>
+                        <!-- SEBELAH KANAN: Pilih Petugas Lapangan / Organik (Seluruh Nama) -->
+                        <div class="col-12 col-lg-6">
+                            @include('partials._officer_multi_picker', [
+                                'officers' => $officers,
+                                'prefix' => 'create_asgn',
+                                'inputName' => 'officer_ids[]',
+                                'inputIdPrefix' => 'officer_',
+                                'checkboxClass' => 'create-asgn-officer-checkbox',
+                                'title' => 'PILIH PETUGAS (OPSI 2)',
+                                'required' => false,
+                                'simpleMode' => true,
+                                'maxHeight' => '210px',
+                                'emptyText' => 'Belum ada petugas aktif terdaftar.',
+                                'hintText' => '* Bisa pilih nama petugas saja tanpa upload Excel, atau pilih petugas tambahan bersamaan dengan upload Excel.',
+                            ])
                         </div>
                     </div>
 
@@ -652,29 +681,15 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-dark mb-1">TANGGAL MULAI <span class="text-danger">*</span></label>
                             <input type="date" id="create_start_date" name="start_date" class="form-control" value="{{ old('start_date', now()->toDateString()) }}" required>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold text-dark mb-1">TANGGAL SELESAI <span class="text-danger">*</span></label>
                             <input type="date" id="create_end_date" name="end_date" class="form-control" value="{{ old('end_date', now()->addDays(14)->toDateString()) }}" required>
                         </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-5">
-                            <label class="form-label small fw-bold text-dark mb-1">LOKASI / WILAYAH PELAKSANAAN <span class="text-danger">*</span></label>
-                            <input type="text" id="create_location" name="location" class="form-control" value="{{ old('location') }}" placeholder="Contoh: Kecamatan Sukamaju & Sekitarnya" required>
-                        </div>
                         <div class="col-md-4">
-                            <label class="form-label small fw-bold text-dark mb-1">TARGET RESPONDEN (KUOTA)</label>
-                            <div class="input-group">
-                                <input type="number" id="create_target_respondents" name="target_respondents" class="form-control" value="{{ old('target_respondents', 100) }}" min="0" placeholder="Contoh: 680">
-                                <span class="input-group-text bg-light small text-muted">Sampel</span>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
                             <label class="form-label small fw-bold text-dark mb-1">STATUS KEGIATAN <span class="text-danger">*</span></label>
                             <select name="status" class="form-select" required>
                                 <option value="ongoing" selected>Sedang Berjalan</option>
@@ -684,14 +699,17 @@
                         </div>
                     </div>
 
-                    @include('admin.partials._basis_fields', ['prefix' => 'create_asgn', 'defaults' => $basisDefaults, 'required' => false])
+                    {{-- Hidden inputs to preserve auto-fill from Excel if uploaded --}}
+                    <input type="hidden" id="create_location" name="location" value="{{ old('location', '') }}">
+                    <input type="hidden" id="create_target_respondents" name="target_respondents" value="{{ old('target_respondents', 0) }}">
+                    <input type="hidden" id="create_asgn_basis_dipa" name="basis_dipa" value="">
 
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark mb-1">URAIAN / DESKRIPSI KEGIATAN</label>
                         <textarea name="description" class="form-control" rows="3" placeholder="Tuliskan tujuan, sasaran responden, dan instruksi umum kegiatan..."></textarea>
                     </div>
 
-                    <div class="p-3 mb-3 rounded-4 border bg-light-subtle">
+                    <div class="p-3 mb-0 rounded-4 border bg-light-subtle">
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" name="is_enabled_by_admin" value="1" id="create_is_enabled_by_admin">
                             <label class="form-check-label small fw-bold text-dark" for="create_is_enabled_by_admin">
@@ -701,36 +719,6 @@
                         <div class="text-muted mt-1" style="font-size: 0.72rem;">
                             Jika diaktifkan (ON), penugasan langsung tampil ke petugas meskipun di luar rentang tanggal mulai–selesai. Jika OFF, penugasan tampil otomatis hanya saat periode tanggal aktif.
                         </div>
-                    </div>
-
-                    <div class="p-3 bg-light rounded-4 border">
-                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                            <label class="form-label small fw-bold text-dark mb-0">
-                                <i class="bi bi-people-fill text-primary me-1"></i> PILIH PETUGAS AWAL (OPSIONAL)
-                            </label>
-                            <div class="d-flex align-items-center gap-1.5">
-                                <input type="text" id="officerSearchInput" class="form-control form-control-sm py-1 px-2.5 rounded-pill" placeholder="Cari nama petugas..." style="width: 170px; font-size: 0.75rem;" onkeyup="filterOfficers(this.value)">
-                                <button type="button" class="btn btn-outline-primary btn-sm py-0.5 px-2.5 rounded-pill" style="font-size: 0.72rem;" onclick="toggleAllOfficers(true)">Semua</button>
-                                <button type="button" class="btn btn-outline-secondary btn-sm py-0.5 px-2.5 rounded-pill" style="font-size: 0.72rem;" onclick="toggleAllOfficers(false)">Batal</button>
-                            </div>
-                        </div>
-                        <div class="row g-2" id="officersContainer" style="max-height: 160px; overflow-y: auto;">
-                            @forelse($officers as $officer)
-                                <div class="col-md-6 officer-check-item" data-name="{{ strtolower($officer->name) }} {{ strtolower($officer->phone ?? '') }}">
-                                    <div class="form-check">
-                                        <input class="form-check-input officer-checkbox" type="checkbox" name="officer_ids[]" value="{{ $officer->id }}" id="officer_{{ $officer->id }}">
-                                        <label class="form-check-label small" for="officer_{{ $officer->id }}">
-                                            <strong>{{ $officer->name }}</strong> <span class="text-muted">({{ $officer->phone ?? $officer->username }})</span>
-                                        </label>
-                                    </div>
-                                </div>
-                            @empty
-                                <div class="col-12 text-muted small">Belum ada petugas aktif terdaftar.</div>
-                            @endforelse
-                        </div>
-                        <small class="text-muted d-block mt-2" style="font-size: 0.72rem;">
-                            * Anda juga dapat menentukan rincian tugas spesifik untuk setiap petugas setelah kegiatan dibuat.
-                        </small>
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-top px-4 py-3">
@@ -773,7 +761,7 @@
                             <i class="bi bi-file-earmark-excel fs-3 text-success"></i>
                             <div>
                                 <div class="fw-bold text-dark" style="font-size: 0.85rem;">Gunakan Format Template Resmi (Kolom Kosong Siap Diisi)</div>
-                                <div class="text-muted small" style="font-size: 0.75rem;">Template memuat kolom: ID SOBAT, Nama Petugas, Nama Kegiatan, DIPA, Penugasan, Wilayah, &amp; Nama Sampel KRT.</div>
+                                <div class="text-muted small" style="font-size: 0.75rem;">Template memuat kolom: Nama Petugas, Status, Role, Wilayah Asal, Wilayah Tugas, Nama Kegiatan, DIPA, &amp; Sampel Responden.</div>
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-1.5 shrink-0">
@@ -1067,6 +1055,18 @@
                         </div>
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark mb-1">TUGAS SPESIFIK PADA KEGIATAN TERPILIH (PILIH 1 PERAN)</label>
+                        @include('partials._assignment_role_checkboxes', [
+                            'roleOptions' => $surveyRoleOptions,
+                            'inputName' => 'activity_roles[]',
+                            'checkboxClass' => 'bulk-assign-role-checkbox',
+                            'selectedRoles' => [\App\Models\AssignmentOfficer::ROLE_PPL],
+                            'idPrefix' => 'bulk_assign_role_',
+                            'inputType' => 'radio',
+                        ])
+                    </div>
+
                     <div class="mb-2">
                         <label class="form-label small fw-bold text-dark">TUGAS SPESIFIK / PERAN</label>
                         <input type="text" name="specific_task" class="form-control" placeholder="Contoh: Pencacahan Lapangan, Pengawasan Lapangan, dsb." value="Pencacahan Lapangan">
@@ -1183,26 +1183,6 @@
         modal.show();
     }
 
-    function toggleAllOfficers(selectAll) {
-        document.querySelectorAll('.officer-checkbox').forEach(cb => {
-            const parent = cb.closest('.officer-check-item');
-            if (!parent || parent.style.display !== 'none') {
-                cb.checked = selectAll;
-            }
-        });
-    }
-
-    function filterOfficers(query) {
-        const q = (query || '').toLowerCase().trim();
-        document.querySelectorAll('.officer-check-item').forEach(item => {
-            const name = item.getAttribute('data-name') || '';
-            if (!q || name.includes(q)) {
-                item.style.display = '';
-            } else {
-                item.style.display = 'none';
-            }
-        });
-    }
 
     function openEditPeriodModal(item) {
         document.getElementById('editPeriodForm').action = '/admin/assignments/' + item.id + '/period';
@@ -1285,7 +1265,7 @@
                 if (dipaEl) dipaEl.value = data.basis_dipa;
             }
 
-            // 2. Auto-check matching officers
+            // 2. Deteksi petugas dari berkas Excel
             let matchedCount = 0;
             if (data.matched_officer_ids && data.matched_officer_ids.length > 0) {
                 data.matched_officer_ids.forEach(id => {
@@ -1295,6 +1275,9 @@
                         matchedCount++;
                     }
                 });
+                if (typeof officerPickerSyncCount === 'function') {
+                    officerPickerSyncCount('create_asgn');
+                }
             }
 
             // 3. Display informative success feedback
@@ -1302,11 +1285,12 @@
             if (data.title && data.title.trim() !== '') {
                 summaryMsg = `Kegiatan <strong>"${data.title}"</strong> terdeteksi dengan <strong>${data.total_samples} sampel responden</strong> dan <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong>. Kolom form berhasil diisi otomatis!`;
             } else {
-                summaryMsg = `Berhasil membaca <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong> dari berkas Excel. Wilayah tugas dan daftar petugas berhasil dicentang otomatis!`;
+                summaryMsg = `Berhasil membaca <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong> dari berkas Excel. Wilayah tugas berhasil diisi otomatis!`;
             }
             
-            if (matchedCount > 0) {
-                summaryMsg += `<br><span class="badge bg-success-subtle text-success border border-success-subtle mt-1 me-1"><i class="bi bi-check2"></i> ${matchedCount} Petugas terdaftar otomatis dicentang</span>`;
+            const detectedOfficerCount = (data.officers && data.officers.length > 0) ? data.officers.length : (data.matched_officer_ids ? data.matched_officer_ids.length : 0);
+            if (detectedOfficerCount > 0) {
+                summaryMsg += `<br><span class="badge bg-success-subtle text-success border border-success-subtle mt-1 me-1"><i class="bi bi-people-fill"></i> ${detectedOfficerCount} Petugas terdeteksi & akan dialokasikan saat disimpan</span>`;
             }
             if (data.unmatched_officers && data.unmatched_officers.length > 0) {
                 summaryMsg += `<br><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mt-1"><i class="bi bi-person-plus-fill"></i> ${data.unmatched_officers.length} Petugas baru (${data.unmatched_officers.slice(0, 3).join(', ')}${data.unmatched_officers.length > 3 ? '...' : ''}) akan otomatis dibuatkan akun saat kegiatan disimpan</span>`;

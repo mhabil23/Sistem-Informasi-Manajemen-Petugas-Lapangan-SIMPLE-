@@ -223,7 +223,7 @@ class User extends Authenticatable
     public function assignedTasks(): BelongsToMany
     {
         return $this->belongsToMany(Assignment::class, 'assignment_officers', 'user_id', 'assignment_id')
-                    ->withPivot(['id', 'specific_task', 'status', 'progress_notes'])
+                    ->withPivot(['id', 'member_type', 'specific_task', 'activity_role', 'activity_roles', 'is_active', 'status', 'progress_notes'])
                     ->withTimestamps();
     }
 

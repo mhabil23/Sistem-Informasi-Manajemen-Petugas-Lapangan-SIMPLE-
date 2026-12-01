@@ -7,6 +7,7 @@ use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
 use App\Models\Respondent;
 use App\Models\RespondentBast;
+use App\Models\RespondentRejection;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,12 @@ class FieldProgressController extends Controller
         // 1. Data Dropdown Pilihan
         $assignments = Assignment::orderBy('title')->get();
         $districts = Respondent::DISTRICTS;
+
+        // Ambil penolakan responden yang berstatus pending untuk Notifikasi Alert 30 Detik
+        $pendingRejections = RespondentRejection::with(['respondent', 'officer', 'assignment'])
+            ->where('status', RespondentRejection::STATUS_PENDING)
+            ->latest('rejection_date')
+            ->get();
 
         // 2. Base Query Responden untuk Penghitungan Sampel Lapangan
         $baseRespondentQuery = Respondent::query();
@@ -101,10 +108,42 @@ class FieldProgressController extends Controller
         $slowOfficersCount = 0;
 
         foreach ($allOfficers as $officer) {
-            // Filter Peran Petugas (PCL, PPL, PML) jika dipilih
-            $officerRole = $officer->field_role ?? ($officer->role === 'pegawai' ? 'PML' : 'PCL');
-            if ($selectedRole && strtoupper($selectedRole) !== strtoupper($officerRole)) {
-                continue;
+            // Filter Peran Petugas (PPL, PML, Pengawas Kabupaten, PCL) dari kegiatan terkait atau profil bawaan
+            $matchingTasks = $selectedAssignmentId
+                ? $officer->assignedTasks->where('id', (int) $selectedAssignmentId)
+                : $officer->assignedTasks;
+
+            $officerRolesList = [];
+            foreach ($matchingTasks as $taskAsgn) {
+                $rawPivotRoles = $taskAsgn->pivot->activity_roles ?? null;
+                $decoded = is_string($rawPivotRoles) ? json_decode($rawPivotRoles, true) : $rawPivotRoles;
+                $resolved = AssignmentOfficer::resolveRolesForRow(
+                    is_array($decoded) ? $decoded : null,
+                    $taskAsgn->pivot->activity_role ?? null,
+                    $taskAsgn->pivot->specific_task ?? null,
+                    $officer->role,
+                    $officer->position
+                );
+                $officerRolesList = array_merge($officerRolesList, $resolved);
+            }
+
+            $officerRolesList = !empty($officerRolesList)
+                ? AssignmentOfficer::normalizeRoles($officerRolesList)
+                : [$officer->field_role ?? ($officer->role === 'pegawai' ? 'PML' : 'PCL')];
+
+            $officerRole = implode(', ', array_map(
+                fn(string $r) => AssignmentOfficer::roleBadgeMeta($r)['short_label'],
+                $officerRolesList
+            ));
+
+            if ($selectedRole) {
+                $canonicalSelected = AssignmentOfficer::canonicalizeRole($selectedRole) ?? strtoupper($selectedRole);
+                $matchesSelected = collect($officerRolesList)->contains(
+                    fn($r) => strcasecmp($r, $canonicalSelected) === 0 || strcasecmp($r, $selectedRole) === 0
+                );
+                if (!$matchesSelected) {
+                    continue;
+                }
             }
 
             // Hitung Target Responden dari Penugasan Resmi (AssignmentOfficer) atau Jumlah Responden
@@ -163,6 +202,7 @@ class FieldProgressController extends Controller
             $officerProgressList[] = [
                 'officer' => $officer,
                 'role' => $officerRole,
+                'roles_list' => $officerRolesList,
                 'target' => $target,
                 'completed' => $completed,
                 'in_progress' => $inProgress,
@@ -172,6 +212,7 @@ class FieldProgressController extends Controller
                 'districts' => $officerDistricts,
                 'wa_url' => $waUrl,
                 'phone' => $officer->phone,
+                'pending_rejections_count' => $pendingRejections->where('officer_id', $officer->id)->count(),
             ];
 
             $totalOfficersCount++;
@@ -211,9 +252,13 @@ class FieldProgressController extends Controller
         // Urutkan kecamatan berdasarkan persentase tertinggi
         usort($districtSummaries, fn($a, $b) => $b['percentage'] <=> $a['percentage']);
 
-        // 7. Rekapitulasi Progres per Tim Lapangan (PML & PCL)
+        // 7. Rekapitulasi Progres per Tim Lapangan (PML & PCL/PPL)
         $pmlOfficers = User::where('role', 'pegawai')
-            ->orWhereHas('assignmentOfficers', fn($q) => $q->where('activity_role', 'PML'))
+            ->orWhereHas('assignmentOfficers', function ($q) {
+                $q->where('activity_role', 'like', '%PML%')
+                  ->orWhereJsonContains('activity_roles', AssignmentOfficer::ROLE_PML)
+                  ->orWhereJsonContains('activity_roles', AssignmentOfficer::ROLE_PENGAWAS_KABUPATEN);
+            })
             ->where('status', 'active')
             ->orderBy('name')
             ->get();
@@ -292,7 +337,8 @@ class FieldProgressController extends Controller
             'completedOfficersCount',
             'inProgressOfficersCount',
             'notStartedOfficersCount',
-            'slowOfficersCount'
+            'slowOfficersCount',
+            'pendingRejections'
         ));
     }
 
@@ -379,5 +425,147 @@ class FieldProgressController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Mengambil daftar responden per petugas lapangan untuk Modal Detail Progres & Verifikasi Penolakan.
+     */
+    public function officerRespondents(Request $request, User $officer)
+    {
+        try {
+            $selectedAssignmentId = $request->input('assignment_id');
+            $selectedDistrict = $request->input('district');
+
+            $query = Respondent::with([
+                'assignment:id,title',
+                'latestRejection.approver:id,name',
+                'latestRejection.replacementRespondent:id,name',
+                'basts:id,respondent_id,bast_number,bast_date',
+            ])->where('officer_id', $officer->id);
+
+            if ($selectedAssignmentId) {
+                $query->where('assignment_id', $selectedAssignmentId);
+            }
+            if ($selectedDistrict) {
+                $query->where('district', $selectedDistrict);
+            }
+
+            $respondents = $query->orderBy('is_active', 'desc')
+                ->orderByRaw("CASE WHEN progress_status = 'selesai' THEN 1 WHEN progress_status = 'sedang_didata' THEN 2 ELSE 3 END")
+                ->orderBy('name')
+                ->get();
+
+            $items = $respondents->map(function ($r) {
+                $latestRej = $r->latestRejection;
+                $rejectionData = null;
+                if ($latestRej) {
+                    $rejectionData = [
+                        'id' => $latestRej->id,
+                        'rejection_number' => $latestRej->rejection_number,
+                        'reason' => $latestRej->reason,
+                        'notes' => $latestRej->notes,
+                        'status' => $latestRej->status,
+                        'rejection_date' => $latestRej->rejection_date ? $latestRej->rejection_date->format('d/m/Y') : '-',
+                        'witness_name' => $latestRej->witness_name,
+                        'witness_position' => $latestRej->witness_position,
+                        'has_signature' => !empty($latestRej->signature_path),
+                        'admin_notes' => $latestRej->admin_notes,
+                        'approved_at' => $latestRej->approved_at ? $latestRej->approved_at->format('d/m/Y H:i') : null,
+                        'approver_name' => $latestRej->approver?->name,
+                        'replacement_respondent_id' => $latestRej->replacement_respondent_id,
+                        'replacement_name' => $latestRej->replacementRespondent?->name,
+                        'preview_url' => route('admin.respondents.rejections.preview', $latestRej->id),
+                        'download_url' => route('admin.respondents.rejections.download', $latestRej->id),
+                        'approve_url' => route('admin.respondents.rejections.approve', $latestRej->id),
+                        'reject_url' => route('admin.respondents.rejections.reject', $latestRej->id),
+                        'replacement_url' => route('admin.respondents.rejections.replacement', $latestRej->id),
+                    ];
+                }
+
+                $inputDateFormatted = $r->input_date
+                    ? $r->input_date->format('d/m/Y')
+                    : ($r->created_at ? $r->created_at->format('d/m/Y') : '-');
+
+                $hasBast = $r->basts && $r->basts->isNotEmpty();
+                $isCompleted = ($r->progress_status === 'selesai' || $hasBast);
+                $isMenolakPending = ($latestRej && $latestRej->status === RespondentRejection::STATUS_PENDING);
+                $isMenolakApproved = (!$r->is_active && $latestRej && $latestRej->status === RespondentRejection::STATUS_APPROVED);
+
+                $statusKey = 'belum_didata';
+                $statusLabel = 'Belum Didata';
+                $statusBadge = '<span class="badge bg-light text-secondary border rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-clock me-1"></i>Belum Didata</span>';
+
+                if ($isMenolakPending) {
+                    $statusKey = 'menolak_pending';
+                    $statusLabel = 'Menolak (Perlu ACC)';
+                    $statusBadge = '<span class="badge bg-danger text-white rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-exclamation-octagon-fill me-1"></i>Menolak (Pending ACC)</span>';
+                } elseif ($isMenolakApproved) {
+                    $statusKey = 'menolak_approved';
+                    $statusLabel = 'Nonaktif (Menolak)';
+                    $statusBadge = '<span class="badge bg-secondary text-white rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-slash-circle me-1"></i>Nonaktif (Menolak)</span>';
+                } elseif (!$r->is_active) {
+                    $statusKey = 'nonaktif';
+                    $statusLabel = 'Nonaktif' . ($r->inactive_reason ? " ({$r->inactive_reason})" : '');
+                    $statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-x-circle me-1"></i>Nonaktif</span>';
+                } elseif ($isCompleted) {
+                    $statusKey = 'selesai';
+                    $statusLabel = 'Selesai Didata';
+                    $statusBadge = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-check2-circle me-1"></i>Selesai</span>';
+                } elseif ($r->progress_status === 'sedang_didata') {
+                    $statusKey = 'sedang_didata';
+                    $statusLabel = 'Sedang Didata';
+                    $statusBadge = '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"><i class="bi bi-hourglass-split me-1"></i>Sedang Didata</span>';
+                }
+
+                return [
+                    'id' => $r->id,
+                    'name' => $r->name,
+                    'family_head_name' => $r->family_head_name ?: $r->name,
+                    'informant_name' => $r->informant_name ?: $r->name,
+                    'respondent_status' => $r->respondent_status ?: 'Kepala Keluarga (KRT)',
+                    'address' => $r->address,
+                    'district' => $r->district,
+                    'phone' => $r->phone,
+                    'agency' => $r->agency,
+                    'assignment_title' => $r->assignment?->title ?? '-',
+                    'assignment_id' => $r->assignment_id,
+                    'input_date' => $inputDateFormatted,
+                    'raw_input_date' => $r->input_date ? $r->input_date->format('Y-m-d') : null,
+                    'is_active' => (bool)$r->is_active,
+                    'inactive_reason' => $r->inactive_reason,
+                    'status_key' => $statusKey,
+                    'status_label' => $statusLabel,
+                    'status_badge' => $statusBadge,
+                    'has_bast' => $hasBast,
+                    'bast_number' => $hasBast ? $r->basts->first()->bast_number : null,
+                    'rejection' => $rejectionData,
+                ];
+            });
+
+            return response()->json([
+                'success' => true,
+                'officer' => [
+                    'id' => $officer->id,
+                    'name' => $officer->name,
+                    'phone' => $officer->phone,
+                    'role' => $officer->field_role ?? ($officer->role === 'pegawai' ? 'PML' : 'PCL'),
+                ],
+                'total' => $items->count(),
+                'counts' => [
+                    'total' => $items->count(),
+                    'completed' => $items->where('status_key', 'selesai')->count(),
+                    'in_progress' => $items->where('status_key', 'sedang_didata')->count(),
+                    'pending' => $items->where('status_key', 'belum_didata')->count(),
+                    'rejected_pending' => $items->where('status_key', 'menolak_pending')->count(),
+                    'rejected_approved' => $items->where('status_key', 'menolak_approved')->count(),
+                ],
+                'respondents' => $items->values(),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengambil data responden petugas: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 }

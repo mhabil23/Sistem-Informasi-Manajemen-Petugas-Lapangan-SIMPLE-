@@ -113,6 +113,15 @@
     transform: translateY(-1px);
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
+.bento-action-btn.btn-view,
+.bento-action-btn.btn-detail {
+    color: #2563EB;
+}
+.bento-action-btn.btn-view:hover,
+.bento-action-btn.btn-detail:hover {
+    background: #EFF6FF;
+    border-color: #BFDBFE;
+}
 .bento-action-btn.btn-edit {
     color: #D97706;
 }
@@ -168,7 +177,50 @@
 <!-- Bento Search & Filter Card -->
 <div class="bento-card-clean p-3 mb-3">
     <form method="GET" action="{{ route('admin.schedules.index') }}" class="row g-2 align-items-center">
-        <div class="col-xl-4 col-lg-4 col-md-6">
+        <!-- 1. Pilih Kegiatan -->
+        <div class="col-xl-2 col-lg-2 col-md-6">
+            <select name="assignment_id" id="filter_sched_assignment" class="form-select" onchange="syncFilterAgendaOptions(false)">
+                <option value="">-- Pilih Kegiatan --</option>
+                @foreach($assignments as $assignment)
+                    <option value="{{ $assignment->id }}" {{ request('assignment_id') == $assignment->id ? 'selected' : '' }}>{{ $assignment->title }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <!-- 2. Pilih Agenda -->
+        <div class="col-xl-2 col-lg-2 col-md-6">
+            <select name="agenda" id="filter_sched_agenda" class="form-select" data-selected="{{ request('agenda') }}">
+                <option value="">-- Pilih Agenda --</option>
+                @foreach(($agendaItems ?? collect())->pluck('title')->unique() as $agendaTitle)
+                    <option value="{{ $agendaTitle }}" {{ request('agenda') === $agendaTitle ? 'selected' : '' }}>{{ $agendaTitle }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <!-- 3. Seluruh Petugas -->
+        <div class="col-xl-2 col-lg-2 col-md-4">
+            <select name="officer_role" id="filter_sched_officer_role" class="form-select">
+                <option value="" {{ request('officer_role') === '' || request('officer_role') === null ? 'selected' : '' }}>Seluruh petugas</option>
+                <option value="PPL" {{ request('officer_role') === 'PPL' ? 'selected' : '' }}>Hanya PPL</option>
+                <option value="PML" {{ request('officer_role') === 'PML' ? 'selected' : '' }}>Hanya PML</option>
+                <option value="PCL" {{ request('officer_role') === 'PCL' ? 'selected' : '' }}>Hanya PCL</option>
+                <option value="PPL_PML" {{ request('officer_role') === 'PPL_PML' ? 'selected' : '' }}>PPL &amp; PML</option>
+            </select>
+        </div>
+
+        <!-- 4. Pilih Status -->
+        <div class="col-xl-2 col-lg-2 col-md-4">
+            <select name="status" class="form-select">
+                <option value="">-- Pilih Status Jadwal --</option>
+                <option value="scheduled" {{ request('status') === 'scheduled' ? 'selected' : '' }}>Terjadwal</option>
+                <option value="in_progress" {{ request('status') === 'in_progress' ? 'selected' : '' }}>Sedang Berlangsung</option>
+                <option value="completed" {{ request('status') === 'completed' ? 'selected' : '' }}>Selesai</option>
+                <option value="cancelled" {{ request('status') === 'cancelled' ? 'selected' : '' }}>Dibatalkan</option>
+            </select>
+        </div>
+
+        <!-- 5. Kolom Search (Terakhir) -->
+        <div class="col-xl-3 col-lg-3 col-md-8">
             <div class="input-group">
                 <span class="input-group-text bg-white border-end-0 text-muted">
                     <i class="bi bi-search"></i>
@@ -181,44 +233,12 @@
             </div>
         </div>
 
-        <!-- Filter Kegiatan -->
-        <div class="col-xl-3 col-lg-3 col-md-6">
-            <select name="assignment_id" id="filter_sched_assignment" class="form-select">
-                <option value="">-- Pilih Kegiatan --</option>
-                @foreach($assignments as $assignment)
-                    <option value="{{ $assignment->id }}" {{ request('assignment_id') == $assignment->id ? 'selected' : '' }}>{{ $assignment->title }}</option>
-                @endforeach
-            </select>
-        </div>
-
-        <!-- Filter Peran Petugas -->
-        <div class="col-xl-2 col-lg-2 col-md-4">
-            <select name="officer_role" id="filter_sched_officer_role" class="form-select">
-                <option value="" {{ request('officer_role') === '' || request('officer_role') === null ? 'selected' : '' }}>Seluruh petugas</option>
-                <option value="PCL" {{ request('officer_role') === 'PCL' ? 'selected' : '' }}>Hanya PCL</option>
-                <option value="PML" {{ request('officer_role') === 'PML' ? 'selected' : '' }}>Hanya PML</option>
-                <option value="PPL" {{ request('officer_role') === 'PPL' ? 'selected' : '' }}>Hanya PPL</option>
-                <option value="PPL_PML" {{ request('officer_role') === 'PPL_PML' ? 'selected' : '' }}>PPL &amp; PML</option>
-            </select>
-        </div>
-
-        <!-- Filter Status Jadwal -->
-        <div class="col-xl-2 col-lg-2 col-md-4">
-            <select name="status" class="form-select">
-                <option value="">-- Pilih Status Jadwal --</option>
-                <option value="scheduled" {{ request('status') === 'scheduled' ? 'selected' : '' }}>Terjadwal</option>
-                <option value="in_progress" {{ request('status') === 'in_progress' ? 'selected' : '' }}>Sedang Berlangsung</option>
-                <option value="completed" {{ request('status') === 'completed' ? 'selected' : '' }}>Selesai</option>
-                <option value="cancelled" {{ request('status') === 'cancelled' ? 'selected' : '' }}>Dibatalkan</option>
-            </select>
-        </div>
-
         <!-- Tombol Filter & Reset -->
         <div class="col-xl-1 col-lg-1 col-md-4 d-flex gap-2">
             <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2" title="Terapkan Filter">
                 <i class="bi bi-funnel-fill"></i>
             </button>
-            @if(request()->hasAny(['search', 'status', 'officer_role', 'assignment_id']))
+            @if(request()->hasAny(['search', 'status', 'officer_role', 'assignment_id', 'agenda']))
                 <a href="{{ route('admin.schedules.index') }}" class="btn btn-outline-secondary rounded-pill px-3 d-flex align-items-center justify-content-center" title="Reset Filter">
                     <i class="bi bi-arrow-clockwise"></i>
                 </a>
@@ -255,13 +275,13 @@
         <table class="table bento-table-fixed align-middle mb-0">
             <thead>
                 <tr>
-                    <th style="width: 18%;"><i class="bi bi-calendar-event me-1 text-primary"></i> Waktu &amp; Tanggal</th>
-                    <th style="width: 22%;"><i class="bi bi-journal-text me-1 text-muted"></i> Nama Agenda</th>
-                    <th style="width: 17%;"><i class="bi bi-briefcase me-1 text-muted"></i> Kegiatan Terkait</th>
+                    <th style="width: 17%;"><i class="bi bi-calendar-event me-1 text-primary"></i> Waktu &amp; Tanggal</th>
+                    <th style="width: 21%;"><i class="bi bi-journal-text me-1 text-muted"></i> Nama Agenda</th>
+                    <th style="width: 16%;"><i class="bi bi-briefcase me-1 text-muted"></i> Kegiatan Terkait</th>
                     <th style="width: 14%;"><i class="bi bi-people-fill me-1 text-primary"></i> Petugas</th>
                     <th style="width: 13%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Lokasi</th>
-                    <th class="text-center" style="width: 7%;"><i class="bi bi-activity me-1 text-warning"></i> Status</th>
-                    <th class="text-end pe-3" style="width: 9%;">Aksi</th>
+                    <th class="text-center" style="width: 8%;"><i class="bi bi-activity me-1 text-warning"></i> Status</th>
+                    <th class="text-end pe-3" style="width: 11%;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
@@ -278,9 +298,9 @@
                             </div>
                         </td>
                         <td>
-                            <div class="fw-bold text-dark text-truncate mb-0.5" style="font-size: 0.82rem;" title="{{ $item->title }}">
+                            <a href="{{ route('admin.schedules.show', $item) }}" class="fw-bold text-dark text-decoration-none text-truncate d-block mb-0.5" style="font-size: 0.82rem;" title="{{ $item->title }}">
                                 {{ $item->title }}
-                            </div>
+                            </a>
                             @if($item->notes)
                                 <div class="text-muted text-truncate" style="font-size: 0.7rem;" title="{{ $item->notes }}">
                                     {{ $item->notes }}
@@ -297,7 +317,11 @@
                             @endif
                         </td>
                         <td>
-                            @if($item->officer)
+                            @if($item->scheduleOfficers && $item->scheduleOfficers->count() > 0)
+                                <a href="{{ route('admin.schedules.show', $item) }}" class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-0.5 text-truncate d-inline-block text-decoration-none" style="font-size: 0.72rem; max-width: 100%;" title="{{ $item->scheduleOfficers->count() }} Petugas Terdaftar">
+                                    <i class="bi bi-people-fill me-1"></i> {{ $item->scheduleOfficers->count() }} Petugas Terdaftar
+                                </a>
+                            @elseif($item->officer)
                                 <span class="badge bg-light text-primary border rounded-pill px-2 py-0.5 text-truncate d-inline-block" style="font-size: 0.72rem; max-width: 100%;" title="{{ $item->officer->name }} ({{ $item->officer->field_role ?? 'PCL' }})">
                                     <i class="bi bi-person-fill me-1"></i> {{ $item->officer->name }}
                                     <span class="badge {{ ($item->officer->field_role ?? 'PCL') === 'PML' ? 'bg-info-subtle text-info-emphasis border border-info-subtle' : 'bg-primary-subtle text-primary border border-primary-subtle' }} rounded-pill ms-1" style="font-size: 0.62rem;">{{ $item->officer->field_role ?? 'PCL' }}</span>
@@ -309,9 +333,13 @@
                             @endif
                         </td>
                         <td>
-                            <div class="small fw-semibold text-dark text-truncate d-flex align-items-center gap-1" style="font-size: 0.76rem;" title="{{ $item->location }}">
+                            <div class="small fw-semibold text-dark text-truncate d-flex align-items-center gap-1" style="font-size: 0.76rem;" title="{{ $item->origin_location ?: 'BPS Kolut' }} → {{ $item->destination_location ?: $item->location }}">
                                 <i class="bi bi-geo-alt-fill text-danger flex-shrink-0"></i>
-                                <span class="text-truncate">{{ $item->location }}</span>
+                                @if($item->origin_location && $item->destination_location)
+                                    <span class="text-truncate">{{ $item->origin_location }} &rarr; {{ $item->destination_location }}</span>
+                                @else
+                                    <span class="text-truncate">{{ $item->destination_location ?: ($item->origin_location ?: $item->location) }}</span>
+                                @endif
                             </div>
                         </td>
                         <td class="text-center">
@@ -334,8 +362,16 @@
                             @endif
                         </td>
                         <td class="text-end pe-3">
-                            @if(auth()->user()->isAdmin())
-                                <div class="d-flex align-items-center justify-content-end gap-1">
+                            <div class="d-flex align-items-center justify-content-end gap-1">
+                                <!-- Detail Halaman Baru & Jatah -->
+                                <a href="{{ route('admin.schedules.show', $item) }}" 
+                                   class="bento-action-btn btn-view" 
+                                   title="Detail &amp; Jatah Petugas" 
+                                   data-bs-toggle="tooltip">
+                                    <i class="bi bi-list-check"></i>
+                                </a>
+
+                                @if(auth()->user()->isAdmin())
                                     <!-- Edit -->
                                     <button type="button" 
                                             class="bento-action-btn btn-edit" 
@@ -356,10 +392,8 @@
                                             <i class="bi bi-trash3"></i>
                                         </button>
                                     </form>
-                                </div>
-                            @else
-                                <span class="text-muted small">-</span>
-                            @endif
+                                @endif
+                            </div>
                         </td>
                     </tr>
                 @empty
@@ -389,6 +423,138 @@
     @endif
 </div>
 
+<!-- ==============================================================
+     MODAL DETAIL JADWAL KEGIATAN & RINCIAN JATAH (4 KOLOM)
+     ============================================================== -->
+<div class="modal fade" id="detailScheduleModal" tabindex="-1" aria-labelledby="detailScheduleModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center" style="background: #0284C7; width: 32px; height: 32px;">
+                        <i class="bi bi-eye-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="detailScheduleModalLabel">
+                            Detail Jadwal &amp; Rincian Jatah Lapangan
+                        </h6>
+                        <span class="small text-muted" style="font-size: 0.72rem;">Informasi lengkap agenda, alokasi target sampel, dan kuota perjalanan dinas</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <!-- Section 1: 4 Kolom Jatah (Sesuai Persis Gambar Sketsa Rapat) -->
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-bold text-dark text-uppercase tracking-wider">
+                            <i class="bi bi-grid-fill text-primary me-1"></i> Rincian Jatah Lapangan (Target Sampel &amp; Kuota Perjadin)
+                        </span>
+                        <span id="detail_sched_status_badge" class="badge rounded-pill px-2.5 py-1" style="font-size: 0.72rem;"></span>
+                    </div>
+
+                    <!-- Tabel 4 Kolom Sesuai Persis Gambar Sketch User -->
+                    <div class="table-responsive rounded-3 border bg-white shadow-xs">
+                        <table class="table table-bordered table-sm text-center mb-0 align-middle" style="font-size: 0.82rem;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="py-2.5 px-3 text-secondary fw-bold" style="width: 25%;">
+                                        <i class="bi bi-bullseye text-primary me-1"></i> Jumlah sampel
+                                    </th>
+                                    <th class="py-2.5 px-3 text-secondary fw-bold" style="width: 25%;">
+                                        <i class="bi bi-tag text-info me-1"></i> Satuan sampel<br>
+                                        <span class="small text-muted fw-normal" style="font-size: 0.72rem;">(keluarga kah, rumah tangga kah, sensus kah)</span>
+                                    </th>
+                                    <th class="py-2.5 px-3 text-secondary fw-bold" style="width: 25%;">
+                                        <i class="bi bi-briefcase text-success me-1"></i> Jumlah perjadin
+                                    </th>
+                                    <th class="py-2.5 px-3 text-secondary fw-bold" style="width: 25%;">
+                                        <i class="bi bi-clock-history text-warning me-1"></i> Satuan perjadin<br>
+                                        <span class="small text-muted fw-normal" style="font-size: 0.72rem;">Ok(lebih dari 8 jam) atau op (sampai 8 jam)</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="bg-white">
+                                    <td class="py-3 px-3">
+                                        <span class="fw-bolder fs-4 text-primary" id="detail_table_sample_quota">0</span>
+                                        <div class="small text-muted" style="font-size: 0.7rem;">Target Responden</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 fw-bold" id="detail_table_sample_unit" style="font-size: 0.8rem;">Rumah Tangga</span>
+                                        <div class="small text-muted mt-1" style="font-size: 0.7rem;">Unit Pencacahan</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <span class="fw-bolder fs-4 text-success" id="detail_table_perjadin_quota">1</span>
+                                        <div class="small text-muted" style="font-size: 0.7rem;">Maksimal Laporan</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold" id="detail_table_perjadin_unit" style="font-size: 0.8rem;">OK</span>
+                                        <div class="small text-muted mt-1" id="detail_table_perjadin_desc" style="font-size: 0.7rem;">Lebih dari 8 Jam</div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Section 2: Informasi Detail Agenda & Pelaksanaan -->
+                <div class="p-3 bg-light rounded-3 border">
+                    <div class="small fw-bold text-dark text-uppercase mb-2.5">
+                        <i class="bi bi-info-circle text-primary me-1"></i> Informasi Agenda &amp; Penugasan
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-7">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">NAMA / JUDUL AGENDA:</div>
+                            <div class="fw-bold text-dark fs-6" id="detail_sched_title">-</div>
+                        </div>
+                        <div class="col-md-5">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">KEGIATAN TERKAIT:</div>
+                            <div class="fw-semibold text-dark" id="detail_sched_assignment">-</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">PETUGAS TERKAIT / PELAKSANA:</div>
+                            <div id="detail_sched_officer">-</div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">WAKTU &amp; TANGGAL:</div>
+                            <div class="fw-semibold text-dark" id="detail_sched_time">-</div>
+                        </div>
+
+                        <div class="col-md-12">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">LOKASI / TEMPAT PERTEMUAN:</div>
+                            <div class="fw-semibold text-dark d-flex align-items-center gap-1.5" id="detail_sched_location">
+                                <i class="bi bi-geo-alt-fill text-danger flex-shrink-0"></i> <span id="detail_sched_location_text">-</span>
+                            </div>
+                        </div>
+
+                        <div class="col-12" id="detail_sched_notes_wrapper">
+                            <div class="small text-muted mb-0.5" style="font-size: 0.72rem;">CATATAN / PERLENGKAPAN:</div>
+                            <div class="p-2.5 bg-white rounded border small text-secondary" id="detail_sched_notes">
+                                -
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">
+                <div class="small text-muted" style="font-size: 0.74rem;">
+                    <i class="bi bi-shield-check text-success me-1"></i> Data jatah terintegrasi dengan laporan progres &amp; perjadin.
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Tutup</button>
+                    @if(auth()->user()->isAdmin())
+                        <button type="button" id="btnDetailEditSchedule" class="btn btn-warning rounded-pill px-3 py-1.5 text-dark fw-semibold" style="font-size: 0.82rem;">
+                            <i class="bi bi-pencil-square me-1"></i> Edit Agenda Ini
+                        </button>
+                    @endif
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 @if(auth()->user()->isAdmin())
 <!-- ==============================================================
      MODAL BUAT JADWAL BARU
@@ -410,17 +576,6 @@
             <form method="POST" action="{{ route('admin.schedules.store') }}">
                 @csrf
                 <div class="modal-body p-4">
-                    <!-- Banner Shortcut Upload Excel jika banyak data -->
-                    <div class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center justify-content-between rounded-3 border-info border-opacity-25 bg-info bg-opacity-10">
-                        <div class="small text-dark">
-                            <i class="bi bi-file-earmark-excel-fill text-success me-1"></i>
-                            Punya banyak agenda kegiatan? Gunakan fitur <strong>Upload Excel Jadwal</strong> untuk meng-generate puluhan jadwal sekaligus secara otomatis tanpa input satu per satu.
-                        </div>
-                        <button type="button" class="btn btn-xs btn-success rounded-pill px-2.5 py-1 text-nowrap ms-2" style="font-size: 0.75rem;" data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#uploadScheduleExcelModal">
-                            <i class="bi bi-upload me-1"></i> Buka Upload Excel
-                        </button>
-                    </div>
-
                     <div class="mb-3">
                         <label class="form-label small fw-semibold text-secondary">NAMA / JUDUL AGENDA <span class="text-danger">*</span></label>
                         <input type="text" name="title" class="form-control" placeholder="Contoh: Briefing Tim & Pembagian Peta Kerja Lapangan" required>
@@ -429,7 +584,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold text-secondary">KEGIATAN TERKAIT</label>
-                            <select name="assignment_id" id="create_sched_assignment" class="form-select" onchange="syncScheduleOfficerDropdown('create_sched_assignment', 'create_sched_officer', 'create_sched_officer_hint')">
+                            <select name="assignment_id" id="create_sched_assignment" class="form-select" onchange="syncScheduleGroupHint('create_sched_assignment', 'create_sched_officer_group', 'create_sched_group_badge', 'create_sched_group_hint'); syncScheduleBasisFromAssignment();">
                                 <option value="">-- Tidak Terikat Kegiatan Tertentu --</option>
                                 @foreach($assignments as $assignment)
                                     <option value="{{ $assignment->id }}">{{ $assignment->title }}</option>
@@ -438,17 +593,19 @@
                         </div>
                         <div class="col-md-6">
                             <div class="d-flex justify-content-between align-items-center mb-1">
-                                <label class="form-label small fw-semibold text-secondary mb-0">PETUGAS TERKAIT</label>
-                                <span id="create_sched_officer_badge" class="badge bg-light text-secondary border" style="font-size: 0.68rem;">Semua Petugas</span>
+                                <label class="form-label small fw-semibold text-secondary mb-0">PENEMPATAN KELOMPOK PETUGAS</label>
+                                <span id="create_sched_group_badge" class="badge bg-light text-secondary border" style="font-size: 0.68rem;">Jadwal Umum</span>
                             </div>
-                            <select name="officer_id" id="create_sched_officer" class="form-select">
-                                <option value="">-- Seluruh Petugas (Umum) --</option>
-                                @foreach($officers as $officer)
-                                    <option value="{{ $officer->id }}">{{ $officer->name }} ({{ $officer->field_role }})</option>
-                                @endforeach
+                            <select name="officer_group" id="create_sched_officer_group" class="form-select">
+                                <option value="">-- Atur Nanti di Halaman Detail --</option>
+                                <option value="all_ppl">Semua Petugas PPL (Pendata Lapangan)</option>
+                                <option value="all_pml">Semua Petugas PML (Pemeriksa / Pengawas)</option>
+                                <option value="all_pengawas">Semua Pengawas Kabupaten</option>
+                                <option value="ppl_pml">PPL + PML (Seluruh Tim Teknis Lapangan)</option>
+                                <option value="all_officers">Seluruh Anggota Tim Terdaftar di Kegiatan Ini</option>
                             </select>
-                            <div id="create_sched_officer_hint" class="form-text small text-muted" style="font-size: 0.72rem;">
-                                <i class="bi bi-people me-1"></i> Menampilkan seluruh petugas (jadwal umum BPS).
+                            <div id="create_sched_group_hint" class="form-text small text-muted" style="font-size: 0.72rem;">
+                                <i class="bi bi-people me-1"></i> Pilih kelompok peran untuk dimasukkan otomatis ke halaman detail jadwal.
                             </div>
                         </div>
                     </div>
@@ -464,12 +621,26 @@
                         </div>
                     </div>
 
+                    <!-- 2 Kolom Lokasi: Asal & Tujuan -->
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI / RUANG PERTEMUAN <span class="text-danger">*</span></label>
-                            <input type="text" name="location" class="form-control" placeholder="Contoh: Ruang Rapat Kantor Wilayah & Zoom Meeting" required>
+                            <label class="form-label small fw-semibold text-secondary">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt text-primary"></i></span>
+                                <input type="text" name="origin_location" class="form-control" value="Kantor BPS Kabupaten Kolaka Utara" required>
+                            </div>
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-danger"></i></span>
+                                <input type="text" name="destination_location" class="form-control" placeholder="Contoh: Kecamatan Lasusua / Desa..." required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-12">
                             <label class="form-label small fw-semibold text-secondary">STATUS JADWAL <span class="text-danger">*</span></label>
                             <select name="status" class="form-select" required>
                                 <option value="scheduled" selected>Terjadwal</option>
@@ -478,6 +649,9 @@
                             </select>
                         </div>
                     </div>
+
+                    <!-- Dasar Pelaksanaan (Surat Tugas & DIPA Satuan Kerja) -->
+                    @include('admin.partials._basis_fields', ['prefix' => 'create_sched', 'defaults' => $basisDefaults ?? \App\Models\OfficerReport::getMasterBasisSettings(), 'required' => false])
 
                     <div class="mb-0">
                         <label class="form-label small fw-semibold text-secondary">CATATAN / PERLENGKAPAN YANG WAJIB DIBAWA</label>
@@ -559,12 +733,26 @@
                         </div>
                     </div>
 
+                    <!-- 2 Kolom Lokasi: Asal & Tujuan -->
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI / RUANG PERTEMUAN <span class="text-danger">*</span></label>
-                            <input type="text" id="edit_sched_location" name="location" class="form-control" required>
+                            <label class="form-label small fw-semibold text-secondary">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt text-primary"></i></span>
+                                <input type="text" id="edit_sched_origin_location" name="origin_location" class="form-control" required>
+                            </div>
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-danger"></i></span>
+                                <input type="text" id="edit_sched_destination_location" name="destination_location" class="form-control" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-12">
                             <label class="form-label small fw-semibold text-secondary">STATUS JADWAL <span class="text-danger">*</span></label>
                             <select id="edit_sched_status" name="status" class="form-select" required>
                                 <option value="scheduled">Terjadwal</option>
@@ -811,8 +999,120 @@
         }
     }
 
+    function openDetailScheduleModal(item) {
+        // 4 Kolom Jatah Lapangan
+        const sampleQuota = (item.sample_quota !== null && item.sample_quota !== undefined) ? item.sample_quota : 0;
+        const sampleUnit = item.sample_unit || 'Rumah Tangga';
+        const perjadinQuota = (item.perjadin_quota !== null && item.perjadin_quota !== undefined) ? item.perjadin_quota : 1;
+        const rawPerjadinUnit = String(item.perjadin_unit || 'OK').toUpperCase();
+
+        const tableSampleQuota = document.getElementById('detail_table_sample_quota');
+        const tableSampleUnit = document.getElementById('detail_table_sample_unit');
+        const tablePerjadinQuota = document.getElementById('detail_table_perjadin_quota');
+        const tablePerjadinUnit = document.getElementById('detail_table_perjadin_unit');
+        const tablePerjadinDesc = document.getElementById('detail_table_perjadin_desc');
+
+        if (tableSampleQuota) tableSampleQuota.textContent = sampleQuota;
+        if (tableSampleUnit) tableSampleUnit.textContent = sampleUnit;
+        if (tablePerjadinQuota) tablePerjadinQuota.textContent = perjadinQuota;
+
+        if (tablePerjadinUnit) {
+            if (rawPerjadinUnit.indexOf('OP') !== -1) {
+                tablePerjadinUnit.textContent = 'OP';
+                if (tablePerjadinDesc) tablePerjadinDesc.textContent = 'Sampai dengan 8 Jam';
+            } else {
+                tablePerjadinUnit.textContent = 'OK';
+                if (tablePerjadinDesc) tablePerjadinDesc.textContent = 'Lebih dari 8 Jam';
+            }
+        }
+
+        // Info Agenda
+        const titleEl = document.getElementById('detail_sched_title');
+        if (titleEl) titleEl.textContent = item.title || '-';
+
+        const assignmentEl = document.getElementById('detail_sched_assignment');
+        if (assignmentEl) {
+            assignmentEl.textContent = item.assignment ? item.assignment.title : '-';
+        }
+
+        // Petugas
+        const officerContainer = document.getElementById('detail_sched_officer');
+        if (officerContainer) {
+            if (item.officer) {
+                const roleBadge = (item.officer.field_role === 'PML') 
+                    ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill ms-1" style="font-size: 0.65rem;">PML</span>'
+                    : '<span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill ms-1" style="font-size: 0.65rem;">' + escapeHtmlAttr(item.officer.field_role || 'PCL') + '</span>';
+                officerContainer.innerHTML = `<span class="fw-semibold text-dark"><i class="bi bi-person-fill text-primary me-1"></i>${escapeHtmlAttr(item.officer.name)}</span> ${roleBadge}`;
+            } else {
+                officerContainer.innerHTML = '<span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5"><i class="bi bi-people-fill me-1"></i> Seluruh Petugas (Umum)</span>';
+            }
+        }
+
+        // Waktu
+        const timeEl = document.getElementById('detail_sched_time');
+        if (timeEl) {
+            try {
+                const startDate = new Date(item.start_time);
+                const optionsDate = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+                const formattedDate = !isNaN(startDate.getTime()) ? startDate.toLocaleDateString('id-ID', optionsDate) : item.start_time;
+                const startTimeStr = item.start_time ? item.start_time.substring(11, 16) : '';
+                const endTimeStr = item.end_time ? item.end_time.substring(11, 16) : '';
+                timeEl.textContent = `${formattedDate}, ${startTimeStr} - ${endTimeStr} WIB`;
+            } catch (e) {
+                timeEl.textContent = `${item.start_time} - ${item.end_time}`;
+            }
+        }
+
+        // Lokasi
+        const locText = document.getElementById('detail_sched_location_text');
+        if (locText) locText.textContent = item.location || '-';
+
+        // Status Badge
+        const statusBadge = document.getElementById('detail_sched_status_badge');
+        if (statusBadge) {
+            if (item.status === 'completed') {
+                statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1';
+                statusBadge.textContent = 'Selesai';
+            } else if (item.status === 'in_progress') {
+                statusBadge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2.5 py-1';
+                statusBadge.textContent = 'Sedang Berlangsung';
+            } else if (item.status === 'cancelled') {
+                statusBadge.className = 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1';
+                statusBadge.textContent = 'Dibatalkan';
+            } else {
+                statusBadge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1';
+                statusBadge.textContent = 'Terjadwal';
+            }
+        }
+
+        // Catatan
+        const notesEl = document.getElementById('detail_sched_notes');
+        if (notesEl) {
+            notesEl.textContent = item.notes ? item.notes : 'Tidak ada catatan atau perlengkapan khusus.';
+        }
+
+        // Tombol Edit dari Modal Detail
+        const btnEditFromDetail = document.getElementById('btnDetailEditSchedule');
+        if (btnEditFromDetail) {
+            btnEditFromDetail.onclick = function() {
+                const detailModalEl = document.getElementById('detailScheduleModal');
+                const detailModalInstance = bootstrap.Modal.getInstance(detailModalEl);
+                if (detailModalInstance) {
+                    detailModalInstance.hide();
+                }
+                openEditScheduleModal(item);
+            };
+        }
+
+        const modal = new bootstrap.Modal(document.getElementById('detailScheduleModal'));
+        modal.show();
+    }
+
     function openEditScheduleModal(item) {
-        document.getElementById('editScheduleForm').action = '/admin/schedules/' + item.id;
+        const form = document.getElementById('editScheduleForm');
+        if (!form) return;
+
+        form.action = '/admin/schedules/' + item.id;
         document.getElementById('edit_sched_title').value = item.title;
         document.getElementById('edit_sched_assignment').value = item.assignment_id || '';
         
@@ -821,7 +1121,14 @@
 
         document.getElementById('edit_sched_start').value = item.start_time.substring(0, 16);
         document.getElementById('edit_sched_end').value = item.end_time.substring(0, 16);
-        document.getElementById('edit_sched_location').value = item.location;
+        const origInput = document.getElementById('edit_sched_origin_location');
+        if (origInput) {
+            origInput.value = item.origin_location || 'Kantor BPS Kabupaten Kolaka Utara';
+        }
+        const destInput = document.getElementById('edit_sched_destination_location');
+        if (destInput) {
+            destInput.value = item.destination_location || item.location || '';
+        }
         document.getElementById('edit_sched_status').value = item.status;
         document.getElementById('edit_sched_notes').value = item.notes || '';
 
@@ -829,12 +1136,163 @@
         modal.show();
     }
 
-    // Create modal listener for auto syncing officers based on assignment
+    function syncScheduleGroupHint(assignmentSelectId, groupSelectId, badgeId, hintId) {
+        const assignmentSelect = document.getElementById(assignmentSelectId);
+        const groupSelect = document.getElementById(groupSelectId);
+        const badgeEl = document.getElementById(badgeId);
+        const hintEl = document.getElementById(hintId);
+
+        if (!assignmentSelect || !groupSelect) return;
+        const assignmentId = assignmentSelect.value;
+
+        const optPpl = groupSelect.querySelector('option[value="all_ppl"]');
+        const optPml = groupSelect.querySelector('option[value="all_pml"]');
+        const optPengawas = groupSelect.querySelector('option[value="all_pengawas"]');
+        const optPplPml = groupSelect.querySelector('option[value="ppl_pml"]');
+        const optAll = groupSelect.querySelector('option[value="all_officers"]');
+
+        if (!assignmentId) {
+            if (optPpl) optPpl.textContent = 'Semua Petugas PPL (Pendata Lapangan)';
+            if (optPml) optPml.textContent = 'Semua Petugas PML (Pemeriksa / Pengawas)';
+            if (optPengawas) optPengawas.textContent = 'Semua Pengawas Kabupaten';
+            if (optPplPml) optPplPml.textContent = 'PPL + PML (Seluruh Tim Teknis Lapangan)';
+            if (optAll) optAll.textContent = 'Seluruh Anggota Tim (Semua Petugas Aktif)';
+
+            if (badgeEl) {
+                badgeEl.className = 'badge bg-light text-secondary border';
+                badgeEl.textContent = 'Jadwal Umum';
+            }
+            if (hintEl) {
+                hintEl.className = 'form-text small text-muted';
+                hintEl.innerHTML = '<i class="bi bi-people me-1"></i> Pilih kelompok peran untuk menarik semua petugas terkait secara otomatis.';
+            }
+            return;
+        }
+
+        const involved = assignmentOfficersMap[assignmentId] || [];
+        let pplCount = 0;
+        let pmlCount = 0;
+        let pengawasCount = 0;
+
+        involved.forEach(off => {
+            const roles = Array.isArray(off.activity_roles) ? off.activity_roles : [];
+            const rolesUpper = roles.map(r => String(r).toUpperCase());
+            if (rolesUpper.includes('PPL') || rolesUpper.includes('PCL')) pplCount++;
+            if (rolesUpper.includes('PML')) pmlCount++;
+            if (rolesUpper.includes('PENGAWAS KABUPATEN') || rolesUpper.includes('PSMS')) pengawasCount++;
+        });
+
+        if (optPpl) optPpl.textContent = `Semua Petugas PPL (${pplCount} orang)`;
+        if (optPml) optPml.textContent = `Semua Petugas PML (${pmlCount} orang)`;
+        if (optPengawas) optPengawas.textContent = `Semua Pengawas Kabupaten (${pengawasCount} orang)`;
+        if (optPplPml) optPplPml.textContent = `PPL + PML (${pplCount + pmlCount} orang)`;
+        if (optAll) optAll.textContent = `Seluruh Anggota Tim Terdaftar di Kegiatan Ini (${involved.length} orang)`;
+
+        if (involved.length > 0) {
+            if (badgeEl) {
+                badgeEl.className = 'badge bg-success-subtle text-success border border-success-subtle';
+                badgeEl.textContent = `${pplCount} PPL • ${pmlCount} PML • ${pengawasCount} Pengawas`;
+            }
+            if (hintEl) {
+                hintEl.className = 'form-text small text-success';
+                hintEl.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> Terdaftar di kegiatan ini: <strong>${involved.length} petugas</strong> siap ditempatkan sesuai pilihan.`;
+            }
+        } else {
+            if (badgeEl) {
+                badgeEl.className = 'badge bg-warning-subtle text-warning border border-warning-subtle';
+                badgeEl.textContent = '0 Petugas Terdaftar';
+            }
+            if (hintEl) {
+                hintEl.className = 'form-text small text-warning';
+                hintEl.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> Belum ada petugas di kegiatan induk (jika dipilih, otomatis tarik dari master aktif).';
+            }
+        }
+    }
+
+    const SCHEDULE_AGENDA_ITEMS = @json($agendaItems ?? []);
+
+    function syncFilterAgendaOptions(preserveCurrent = false) {
+        const assignmentSel = document.getElementById('filter_sched_assignment');
+        const agendaSel = document.getElementById('filter_sched_agenda');
+        if (!assignmentSel || !agendaSel) return;
+
+        const selectedAssignment = assignmentSel.value;
+        const currentAgenda = preserveCurrent ? (agendaSel.getAttribute('data-selected') || '') : '';
+
+        const seen = new Set();
+        const filteredTitles = [];
+        SCHEDULE_AGENDA_ITEMS.forEach(item => {
+            if (selectedAssignment && String(item.assignment_id || '') !== String(selectedAssignment)) {
+                return;
+            }
+            if (item.title && !seen.has(item.title)) {
+                seen.add(item.title);
+                filteredTitles.push(item.title);
+            }
+        });
+
+        agendaSel.innerHTML = '';
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.textContent = '-- Pilih Agenda --';
+        agendaSel.appendChild(defaultOpt);
+
+        filteredTitles.forEach(title => {
+            const opt = document.createElement('option');
+            opt.value = title;
+            opt.textContent = title;
+            if (currentAgenda && title === currentAgenda) {
+                opt.selected = true;
+            }
+            agendaSel.appendChild(opt);
+        });
+    }
+
+    const assignmentBasisMap = {
+@foreach($assignments as $a)
+        {{ $a->id }}: {
+            basis_dipa: @json($a->basis_dipa ?? ''),
+            st_number: @json($a->st_number ?? ''),
+            st_date: @json($a->st_date ? $a->st_date->format('Y-m-d') : ''),
+            basis_st: @json($a->basis_st ?? '')
+        },
+@endforeach
+    };
+
+    const masterBasisDefaults = @json($basisDefaults ?? \App\Models\OfficerReport::getMasterBasisSettings());
+
+    function syncScheduleBasisFromAssignment() {
+        const sel = document.getElementById('create_sched_assignment');
+        if (!sel) return;
+        const asgnId = sel.value;
+        const dipaEl = document.getElementById('create_sched_basis_dipa');
+        const stNumEl = document.getElementById('create_sched_st_number');
+        const stDateEl = document.getElementById('create_sched_st_date');
+        const stBasisEl = document.getElementById('create_sched_basis_st');
+
+        const source = (asgnId && assignmentBasisMap[asgnId]) ? assignmentBasisMap[asgnId] : masterBasisDefaults;
+
+        if (dipaEl) dipaEl.value = source.basis_dipa || masterBasisDefaults.basis_dipa || '';
+        if (stNumEl) stNumEl.value = source.st_number || masterBasisDefaults.st_number || '';
+        if (stDateEl) stDateEl.value = source.st_date || masterBasisDefaults.st_date || '';
+        if (stBasisEl) {
+            if (source.basis_st) {
+                stBasisEl.value = source.basis_st;
+            } else if (typeof syncAdminBasisSt === 'function') {
+                syncAdminBasisSt('create_sched');
+            }
+        }
+    }
+
+    // Create modal & filter listeners
     document.addEventListener('DOMContentLoaded', function() {
+        syncFilterAgendaOptions(true);
+
         const createModal = document.getElementById('createScheduleModal');
         if (createModal) {
             createModal.addEventListener('show.bs.modal', function() {
-                syncScheduleOfficerDropdown('create_sched_assignment', 'create_sched_officer', 'create_sched_officer_hint');
+                syncScheduleGroupHint('create_sched_assignment', 'create_sched_officer_group', 'create_sched_group_badge', 'create_sched_group_hint');
+                syncScheduleBasisFromAssignment();
             });
         }
     });

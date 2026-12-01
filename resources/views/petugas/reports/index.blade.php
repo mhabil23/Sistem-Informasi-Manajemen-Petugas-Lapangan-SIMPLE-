@@ -241,6 +241,9 @@
                             <div class="fw-bold text-dark text-truncate" style="font-size: 0.84rem;">{{ $rep->activity_title }}</div>
                             <small class="text-muted text-truncate d-flex align-items-center gap-1" style="font-size: 0.72rem;">
                                 <i class="bi bi-briefcase text-secondary"></i> {{ $rep->assignment ? $rep->assignment->title : 'Kegiatan Mandiri' }}
+                                @if($rep->schedule)
+                                    &bull; <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">{{ $rep->schedule->perjadin_unit ?? 'OK' }}</span>
+                                @endif
                             </small>
                         </td>
                         <td>
@@ -381,6 +384,9 @@
                         <h6 class="fw-bold text-dark mb-0" style="font-size: 0.9rem;">{{ $rep->activity_title }}</h6>
                         <small class="text-primary fw-medium" style="font-size: 0.75rem;">
                             {{ $rep->assignment ? $rep->assignment->title : 'Kegiatan Mandiri' }}
+                            @if($rep->schedule)
+                                &bull; <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">{{ $rep->schedule->perjadin_unit ?? 'OK' }}</span>
+                            @endif
                         </small>
                     </div>
                     @if($rep->status === 'approved')
@@ -518,43 +524,123 @@
                     <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 py-2 px-3 mb-3 d-flex align-items-center">
                         <i class="bi bi-info-circle-fill text-primary me-2 fs-5"></i>
                         <div class="small text-dark">
-                            <strong>Formulir Ringkas Petugas:</strong> Identitas Anda (Nama/NIK), <em>B. Dasar Pelaksanaan</em>, dan <em>Daftar Pengeluaran Riil</em> otomatis terisi dari akun Anda &amp; diisi/disesuaikan oleh Administrator. Anda cukup mengisi laporan kegiatan, <strong>1x tanda tangan digital</strong>, dan foto kamera lapangan.
+                            <strong>Formulir Ringkas Petugas:</strong> Identitas Anda (Nama/NIK), <em>B. Dasar Pelaksanaan</em>, dan <em>Daftar Pengeluaran Riil</em> otomatis terisi dari akun Anda &amp; diisi/disesuaikan oleh Administrator. Anda cukup mengisi laporan kegiatan, <strong>1x tanda tangan digital</strong>, dan foto kamera lapangan (opsional lampirkan nota jika biaya &gt; Rp 170.000).
                         </div>
                     </div>
 
-                    <!-- Informasi Kegiatan, Lokasi & Tujuan Perjalanan Dinas -->
-                    <div class="card mb-3 border">
-                        <div class="card-header bg-light py-2 px-3 fw-bold text-dark small">
-                            <i class="bi bi-geo-alt-fill text-primary me-1"></i> KEGIATAN, LOKASI &amp; TUJUAN PERJALANAN DINAS
+                    <!-- Identitas Pelaksana Perjalanan Dinas (Auto-Fill dari Akun) -->
+                    <div class="card mb-3 border bg-light">
+                        <div class="card-header bg-white py-2 px-3 fw-bold text-dark small d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-person-badge-fill text-primary me-1"></i> IDENTITAS PELAKSANA (AUTO-FILL DARI AKUN)</span>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">Terverifikasi</span>
                         </div>
                         <div class="card-body p-3">
-                            <div class="row g-3 mb-3">
-                                <div class="col-md-7">
-                                    <label class="form-label small fw-semibold text-secondary">Judul Kegiatan / Agenda <span class="text-danger">*</span></label>
-                                    <input type="text" name="activity_title" class="form-control" placeholder="Contoh: Pertemuan Tim Sensus Ekonomi {{ date('Y') }}" required>
+                            <div class="row g-2 small">
+                                <div class="col-md-4">
+                                    <span class="text-muted d-block" style="font-size: 0.72rem;">Nama Lengkap:</span>
+                                    <strong class="text-dark">{{ auth()->user()->name }}</strong>
+                                    <input type="hidden" name="officer_name" value="{{ auth()->user()->name }}">
                                 </div>
-                                <div class="col-md-5">
-                                    <label class="form-label small fw-semibold text-secondary">Penugasan Terkait</label>
-                                    <select name="assignment_id" id="create_assignment_id" class="form-select" onchange="autoFillLocation(this, 'create_activity_location')">
-                                        <option value="" data-location="">-- Kegiatan Mandiri / Umum --</option>
+                                <div class="col-md-4">
+                                    <span class="text-muted d-block" style="font-size: 0.72rem;">NIP / ID SOBAT / NIK:</span>
+                                    <strong class="text-dark">{{ auth()->user()->nip_nik ?: (auth()->user()->nik ?: '-') }}</strong>
+                                    <input type="hidden" name="officer_nip" value="{{ auth()->user()->nip_nik ?: (auth()->user()->nik ?: '-') }}">
+                                    <input type="hidden" name="id_type" value="{{ auth()->user()->nip_nik ? 'NIP' : 'NIK' }}">
+                                </div>
+                                <div class="col-md-4">
+                                    <span class="text-muted d-block" style="font-size: 0.72rem;">Jabatan:</span>
+                                    <strong class="text-dark">{{ auth()->user()->position ?: (auth()->user()->isPegawai() ? 'Pegawai BPS Kabupaten Kolaka Utara' : 'Mitra Statistik BPS Kabupaten Kolaka Utara') }}</strong>
+                                    <input type="hidden" name="officer_position" value="{{ auth()->user()->position ?: (auth()->user()->isPegawai() ? 'Pegawai BPS Kabupaten Kolaka Utara' : 'Mitra Statistik BPS Kabupaten Kolaka Utara') }}">
+                                    <input type="hidden" name="officer_rank" value="{{ auth()->user()->rank ?: '-' }}">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Informasi Kegiatan, Lokasi & Tujuan Perjalanan Dinas (Auto-Fill & Kuota Terkunci) -->
+                    <div class="card mb-3 border">
+                        <div class="card-header bg-light py-2 px-3 fw-bold text-dark small d-flex justify-content-between align-items-center">
+                            <span><i class="bi bi-geo-alt-fill text-primary me-1"></i> KEGIATAN, JADWAL &amp; TUJUAN PERJALANAN DINAS</span>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Auto-Fill &amp; Kuota Terkunci</span>
+                        </div>
+                        <div class="card-body p-3">
+                            <!-- Alert Kuota Status Dinamis -->
+                            <div id="create_quota_banner" class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center gap-2 small">
+                                <i class="bi bi-info-circle-fill fs-5"></i>
+                                <span id="create_quota_banner_text">Pilih <strong>Kegiatan</strong> &rarr; <strong>Jadwal Kegiatan</strong> di bawah ini. Judul, rute lokasi asal-tujuan, dan narasi tujuan otomatis terisi &amp; kuota perjadin dikunci sesuai alokasi.</span>
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        1. Pilih Kegiatan Lapangan <span class="text-danger">*</span>
+                                    </label>
+                                    <select name="assignment_id" id="create_assignment_id" class="form-select" onchange="onAssignmentChange(this.value)">
+                                        <option value="">-- Pilih Kegiatan --</option>
                                         @foreach($myAssignments as $asgn)
-                                            <option value="{{ $asgn->id }}"
-                                                data-location="{{ $asgn->location }}">{{ $asgn->title }}</option>
+                                            <option value="{{ $asgn->id }}">{{ $asgn->title }}</option>
                                         @endforeach
                                     </select>
                                 </div>
-                                <div class="col-12">
+                                <div class="col-md-6">
                                     <label class="form-label small fw-semibold text-secondary">
-                                        <i class="bi bi-geo-alt-fill text-primary me-1"></i> Lokasi / Wilayah Tugas / Asal Keberangkatan
+                                        2. Pilih Jadwal Kegiatan Lapangan <span class="text-danger">*</span>
                                     </label>
-                                    <input type="text" name="activity_location" id="create_activity_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih">
-                                    <div class="form-text small">Digunakan pada tujuan perjalanan dinas dan informasi wilayah pada halaman dokumentasi.</div>
+                                    <select name="schedule_id" id="create_schedule_id" class="form-select" onchange="onScheduleChange(this.value)" required>
+                                        <option value="">-- Pilih Jadwal Kegiatan --</option>
+                                        @foreach($mySchedules as $sched)
+                                            <option value="{{ $sched['id'] }}" 
+                                                    data-assignment="{{ $sched['assignment_id'] }}"
+                                                    data-title="{{ $sched['title'] }}"
+                                                    data-origin="{{ $sched['origin_location'] }}"
+                                                    data-dest="{{ $sched['destination_location'] }}"
+                                                    data-unit="{{ $sched['perjadin_unit'] }}"
+                                                    data-quota="{{ $sched['perjadin_quota'] }}"
+                                                    data-used="{{ $sched['used_count'] }}"
+                                                    data-remaining="{{ $sched['remaining_quota'] }}"
+                                                    data-locked="{{ $sched['is_locked'] ? '1' : '0' }}"
+                                                    data-narrative="{{ $sched['purpose_narrative'] }}">
+                                                [{{ $sched['perjadin_unit'] }}] {{ $sched['title'] }} 
+                                                ({{ $sched['is_locked'] ? 'KUOTA HABIS: ' . $sched['used_count'] . '/' . $sched['perjadin_quota'] : 'Sisa Kuota: ' . $sched['remaining_quota'] . '/' . $sched['perjadin_quota'] }})
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-7">
+                                    <label class="form-label small fw-semibold text-secondary">Judul Kegiatan / Agenda <span class="text-danger">*</span></label>
+                                    <input type="text" name="activity_title" id="create_activity_title" class="form-control" placeholder="Terisi otomatis saat memilih jadwal kegiatan" required>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-calendar-event text-primary me-1"></i> Tanggal Perjalanan Dinas <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="date" name="activity_date" id="create_activity_date" class="form-control" value="{{ now()->format('Y-m-d') }}" required onchange="onActivityDateChange('create')">
+                                    <div class="form-text small" id="create_activity_date_hint" style="font-size:0.75rem;">
+                                        <i class="bi bi-info-circle me-1"></i> Terkunci dalam rentang jadwal kegiatan.
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-geo-alt text-primary me-1"></i> Lokasi Asal Keberangkatan
+                                    </label>
+                                    <input type="text" name="origin_location" id="create_origin_location" class="form-control" value="Kantor BPS Kabupaten Kolaka Utara" placeholder="Kantor BPS Kabupaten Kolaka Utara">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas
+                                    </label>
+                                    <input type="text" name="destination_location" id="create_destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" oninput="document.getElementById('create_activity_location').value = this.value">
+                                    <input type="hidden" name="activity_location" id="create_activity_location">
                                 </div>
                             </div>
                             <div class="mb-0">
-                                <label class="form-label small fw-semibold text-secondary">Tujuan Perjalanan Dinas (Opsional / Ringkasan)</label>
-                                <textarea name="destination_purpose" class="form-control" rows="2" placeholder="Contoh: Perjalanan Dinas Biasa dalam kota sampai dengan 8 jam dalam rangka melaksanakan pendataan di Kecamatan Batu Putih."></textarea>
-                                <div class="form-text small">Durasi otomatis 1 (satu) hari dan tanggal pelaksanaan diisi/disesuaikan oleh Administrator.</div>
+                                <label class="form-label small fw-semibold text-secondary">
+                                    Narasi Tujuan Perjalanan Dinas (Auto-Fill Satuan OK/OP Jadwal)
+                                </label>
+                                <textarea name="destination_purpose" id="create_destination_purpose" class="form-control" rows="2" placeholder="Otomatis menyesuaikan satuan jadwal (OK &le;8 Jam atau OP &gt;8 Jam)"></textarea>
+                                <div class="form-text small">
+                                    <i class="bi bi-info-circle me-1"></i> Narasi resmi menyesuaikan satuan: <em>OK (s.d. 8 jam)</em> atau <em>OP (lebih dari 8 jam)</em> dalam kota.
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -599,49 +685,29 @@
                                     <input type="text" name="signing_city" class="form-control" value="Lasusua" required>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label small fw-semibold text-secondary">Tanggal Penandatanganan</label>
-                                    <input type="text" class="form-control bg-light text-secondary" value="{{ now(\App\Models\OfficerReport::LOCAL_TIMEZONE)->translatedFormat('d F Y') }} (Otomatis tanggal input)" readonly>
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-calendar-check text-primary me-1"></i> Tanggal Penandatanganan <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="date" name="signing_date" id="create_signing_date" class="form-control" value="{{ now()->format('Y-m-d') }}" required onchange="onSigningDateChange('create')">
+                                    <div class="form-text small" id="create_signing_date_hint" style="font-size:0.75rem;">
+                                        <i class="bi bi-info-circle me-1"></i> Minimal sama atau setelah tanggal perjadin.
+                                    </div>
                                 </div>
                             </div>
 
-                            <label class="form-label small fw-semibold text-dark mb-1">
-                                <i class="bi bi-pen-fill text-primary me-1"></i> Input Tanda Tangan Pelaksana (1 Kali Saja):
-                            </label>
-                            
-                            <!-- Tab Pilihan Tanda Tangan -->
-                            <ul class="nav nav-pills nav-fill mb-2" id="createSigTab" role="tablist">
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link active py-1 px-3 small" id="create-draw-tab" data-bs-toggle="pill" data-bs-target="#create-draw-pane" type="button" role="tab">
-                                        <i class="bi bi-pen-fill me-1"></i> Gores Tanda Tangan (Layar HP / Mouse)
-                                    </button>
-                                </li>
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link py-1 px-3 small" id="create-upload-tab" data-bs-toggle="pill" data-bs-target="#create-upload-pane" type="button" role="tab">
-                                        <i class="bi bi-upload me-1"></i> Unggah File Gambar Tanda Tangan
-                                    </button>
-                                </li>
-                            </ul>
-
-                            <div class="tab-content" id="createSigTabContent">
-                                <!-- Gores Langsung -->
-                                <div class="tab-pane fade show active" id="create-draw-pane" role="tabpanel">
-                                    <div class="p-2 bg-light border rounded text-center">
-                                        <canvas id="create_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
-                                        <div class="d-flex justify-content-between align-items-center mt-2 px-1">
-                                            <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan di kotak atas — otomatis tampil di 2 dokumen sekaligus</small>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearCreateCanvas()">
-                                                <i class="bi bi-arrow-counterclockwise me-1"></i> Hapus / Ulangi
-                                            </button>
-                                        </div>
-                                        <input type="hidden" name="signature_data" id="create_signature_data">
+                            <div class="mb-1">
+                                <label class="form-label small fw-bold text-dark mb-1">
+                                    <i class="bi bi-pen-fill text-primary me-1"></i> Tanda Tangan Pelaksana (Wajib Gores Langsung di Layar):
+                                </label>
+                                <div class="p-2 bg-light border rounded text-center">
+                                    <canvas id="create_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
+                                    <div class="d-flex justify-content-between align-items-center mt-2 px-1">
+                                        <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan di kotak atas menggunakan jari / mouse</small>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearCreateCanvas()">
+                                            <i class="bi bi-arrow-counterclockwise me-1"></i> Hapus / Ulangi
+                                        </button>
                                     </div>
-                                </div>
-                                <!-- Upload File -->
-                                <div class="tab-pane fade" id="create-upload-pane" role="tabpanel">
-                                    <div class="p-3 bg-light border rounded">
-                                        <input type="file" name="signature_file" class="form-control" accept="image/png,image/jpeg">
-                                        <div class="form-text small mt-1">Pilih file tanda tangan (format PNG/JPG latar transparan atau putih, maks. 3MB).</div>
-                                    </div>
+                                    <input type="hidden" name="signature_data" id="create_signature_data">
                                 </div>
                             </div>
                         </div>
@@ -650,13 +716,16 @@
                     <!-- Lampiran Foto Dokumentasi Langsung Kamera (Lokasi & Waktu Real-Time) -->
                     @include('petugas.reports._camera_capture', ['prefix' => 'create', 'showExisting' => false])
 
+                    <!-- Bukti Nota / Kuitansi Pengeluaran -->
+                    @include('petugas.reports._receipt_upload', ['prefix' => 'create'])
+
                     <!-- Opsi Tambahan Surat Pernyataan Tidak Menggunakan Kendaraan Dinas -->
-                    <div class="card mb-3 border">
+                    <div class="card mb-3 border border-info bg-info bg-opacity-10">
                         <div class="card-body p-3">
                             <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" name="include_vehicle_statement" value="1" id="create_vehicle_stmt">
-                                <label class="form-check-label fw-semibold text-dark small" for="create_vehicle_stmt">
-                                    <i class="bi bi-file-earmark-text text-secondary me-1"></i> Lampirkan juga Surat Pernyataan Tidak Menggunakan Kendaraan Dinas (Opsional)
+                                <input class="form-check-input" type="checkbox" name="include_vehicle_statement" value="1" id="create_vehicle_stmt" {{ old('_token') ? (old('include_vehicle_statement') ? 'checked' : '') : 'checked' }}>
+                                <label class="form-check-label fw-bold text-dark small" for="create_vehicle_stmt">
+                                    <i class="bi bi-file-earmark-text text-primary me-1"></i> Sertakan Surat Pernyataan Tidak Menggunakan Kendaraan Dinas (Default Aktif)
                                 </label>
                             </div>
                         </div>
@@ -686,7 +755,7 @@
                 </div>
                 <div class="modal-footer bg-light border-top">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                    <button type="submit" class="btn btn-bps-orange">
+                    <button type="submit" id="create_submit_btn" class="btn btn-bps-orange">
                         <i class="bi bi-send-fill me-1"></i> Simpan &amp; Kirim Pemberitahuan ke Admin
                     </button>
                 </div>
@@ -725,30 +794,55 @@
                     <!-- Informasi Kegiatan, Lokasi & Tujuan Perjalanan Dinas -->
                     <div class="card mb-3 border">
                         <div class="card-header bg-light py-2 px-3 fw-bold text-dark small">
-                            <i class="bi bi-geo-alt-fill text-primary me-1"></i> KEGIATAN, LOKASI &amp; TUJUAN PERJALANAN DINAS
+                            <i class="bi bi-geo-alt-fill text-primary me-1"></i> KEGIATAN, JADWAL, LOKASI &amp; TUJUAN PERJALANAN DINAS
                         </div>
                         <div class="card-body p-3">
                             <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">Penugasan Terkait</label>
+                                    <select id="edit_assignment" name="assignment_id" class="form-select">
+                                        <option value="">-- Kegiatan Mandiri / Umum --</option>
+                                        @foreach($myAssignments as $asgn)
+                                            <option value="{{ $asgn->id }}">{{ $asgn->title }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">Jadwal Terkait</label>
+                                    <select id="edit_schedule_id" name="schedule_id" class="form-select" onchange="onEditScheduleChange(this.value)">
+                                        <option value="">-- Tanpa Jadwal Tertentu --</option>
+                                        @foreach($mySchedules as $sched)
+                                            <option value="{{ $sched['id'] }}">
+                                                [{{ $sched['perjadin_unit'] }}] {{ $sched['title'] }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
                                 <div class="col-md-7">
                                     <label class="form-label small fw-semibold text-secondary">Judul Kegiatan / Agenda <span class="text-danger">*</span></label>
                                     <input type="text" id="edit_title" name="activity_title" class="form-control" required>
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="form-label small fw-semibold text-secondary">Penugasan Terkait</label>
-                                    <select id="edit_assignment" name="assignment_id" class="form-select" onchange="autoFillLocation(this, 'edit_activity_location')">
-                                        <option value="" data-location="">-- Kegiatan Mandiri / Umum --</option>
-                                        @foreach($myAssignments as $asgn)
-                                            <option value="{{ $asgn->id }}"
-                                                data-location="{{ $asgn->location }}">{{ $asgn->title }}</option>
-                                        @endforeach
-                                    </select>
-                                </div>
-                                <div class="col-12">
                                     <label class="form-label small fw-semibold text-secondary">
-                                        <i class="bi bi-geo-alt-fill text-primary me-1"></i> Lokasi / Tempat Pelaksanaan &amp; Asal Keberangkatan
+                                        <i class="bi bi-calendar-event text-primary me-1"></i> Tanggal Perjalanan Dinas <span class="text-danger">*</span>
                                     </label>
-                                    <input type="text" id="edit_activity_location" name="activity_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih">
-                                    <div class="form-text small">Digunakan pada tujuan perjalanan dinas dan informasi wilayah pada halaman dokumentasi.</div>
+                                    <input type="date" id="edit_activity_date" name="activity_date" class="form-control" required onchange="onActivityDateChange('edit')">
+                                    <div class="form-text small" id="edit_activity_date_hint" style="font-size:0.75rem;">
+                                        <i class="bi bi-info-circle me-1"></i> Terkunci dalam rentang jadwal kegiatan.
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-geo-alt text-primary me-1"></i> Lokasi Asal Keberangkatan
+                                    </label>
+                                    <input type="text" id="edit_origin_location" name="origin_location" class="form-control" placeholder="Kantor BPS Kabupaten Kolaka Utara">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas
+                                    </label>
+                                    <input type="text" id="edit_destination_location" name="destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" oninput="document.getElementById('edit_activity_location').value = this.value">
+                                    <input type="hidden" id="edit_activity_location" name="activity_location">
                                 </div>
                             </div>
                             <div class="mb-0">
@@ -799,8 +893,13 @@
                                     <input type="text" id="edit_signing_city" name="signing_city" class="form-control" required>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label small fw-semibold text-secondary">Tanggal Penandatanganan</label>
-                                    <input type="text" id="edit_signing_date_display" class="form-control bg-light text-secondary" readonly>
+                                    <label class="form-label small fw-semibold text-secondary">
+                                        <i class="bi bi-calendar-check text-primary me-1"></i> Tanggal Penandatanganan <span class="text-danger">*</span>
+                                    </label>
+                                    <input type="date" id="edit_signing_date" name="signing_date" class="form-control" required onchange="onSigningDateChange('edit')">
+                                    <div class="form-text small" id="edit_signing_date_hint" style="font-size:0.75rem;">
+                                        <i class="bi bi-info-circle me-1"></i> Minimal sama atau setelah tanggal perjadin.
+                                    </div>
                                 </div>
                             </div>
 
@@ -813,66 +912,41 @@
                                 <div class="small text-muted mt-1 fst-italic">Abaikan goresan di bawah jika tidak ingin mengganti tanda tangan ini.</div>
                             </div>
 
-                            <label class="form-label small fw-semibold text-dark mb-1">
-                                <i class="bi bi-pen-fill text-primary me-1"></i> Perbarui Tanda Tangan (Opsional):
-                            </label>
-
-                            <!-- Tab Pilihan Tanda Tangan Edit -->
-                            <ul class="nav nav-pills nav-fill mb-2" id="editSigTab" role="tablist">
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link active py-1 px-3 small" id="edit-draw-tab" data-bs-toggle="pill" data-bs-target="#edit-draw-pane" type="button" role="tab">
-                                        <i class="bi bi-pen-fill me-1"></i> Gores Ulang Tanda Tangan
-                                    </button>
-                                </li>
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link py-1 px-3 small" id="edit-upload-tab" data-bs-toggle="pill" data-bs-target="#edit-upload-pane" type="button" role="tab">
-                                        <i class="bi bi-upload me-1"></i> Unggah File Gambar Baru
-                                    </button>
-                                </li>
-                            </ul>
-
-                            <div class="tab-content" id="editSigTabContent">
-                                <!-- Gores Langsung Edit -->
-                                <div class="tab-pane fade show active" id="edit-draw-pane" role="tabpanel">
-                                    <div class="p-2 bg-light border rounded text-center">
-                                        <canvas id="edit_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
-                                        <div class="d-flex justify-content-between align-items-center mt-2 px-1">
-                                            <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan baru jika ingin mengganti</small>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearEditCanvas()">
-                                                <i class="bi bi-arrow-counterclockwise me-1"></i> Hapus / Ulangi
-                                            </button>
-                                        </div>
-                                        <input type="hidden" name="signature_data" id="edit_signature_data">
-                                    </div>
-                                </div>
-                                <!-- Upload File Edit -->
-                                <div class="tab-pane fade" id="edit-upload-pane" role="tabpanel">
-                                    <div class="p-3 bg-light border rounded">
-                                        <input type="file" name="signature_file" class="form-control" accept="image/png,image/jpeg">
-                                        <div class="form-text small mt-1">Pilih gambar scan tanda tangan baru jika ingin mengganti.</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Opsi Surat Pernyataan Tidak Menggunakan Kendaraan Dinas -->
-                    <div class="card mb-3 border border-info bg-info bg-opacity-10">
-                        <div class="card-body p-3">
-                            <div class="form-check form-switch mb-1">
-                                <input class="form-check-input" type="checkbox" name="include_vehicle_statement" value="1" id="edit_vehicle_stmt">
-                                <label class="form-check-label fw-bold text-dark" for="edit_vehicle_stmt">
-                                    <i class="bi bi-file-earmark-text text-primary me-1"></i> Sertakan Surat Pernyataan Tidak Menggunakan Kendaraan Dinas
+                            <div class="mb-1">
+                                <label class="form-label small fw-bold text-dark mb-1">
+                                    <i class="bi bi-pen-fill text-primary me-1"></i> Perbarui Tanda Tangan (Gores Langsung di Layar - Opsional):
                                 </label>
-                            </div>
-                            <div class="small text-muted ms-4">
-                                Otomatis menghasilkan lampiran resmi Surat Pernyataan Tidak Menggunakan Kendaraan Dinas bertanda tangan pelaksana untuk klaim biaya transpor BPS Kolaka Utara.
+                                <div class="p-2 bg-light border rounded text-center">
+                                    <canvas id="edit_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
+                                    <div class="d-flex justify-content-between align-items-center mt-2 px-1">
+                                        <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan baru jika ingin mengganti</small>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearEditCanvas()">
+                                            <i class="bi bi-arrow-counterclockwise me-1"></i> Hapus / Ulangi
+                                        </button>
+                                    </div>
+                                    <input type="hidden" name="signature_data" id="edit_signature_data">
+                                </div>
                             </div>
                         </div>
                     </div>
 
                     <!-- Lampiran Foto Dokumentasi Langsung Kamera (Lokasi & Waktu Real-Time) -->
                     @include('petugas.reports._camera_capture', ['prefix' => 'edit', 'showExisting' => true])
+
+                    <!-- Bukti Nota / Kuitansi Pengeluaran -->
+                    @include('petugas.reports._receipt_upload', ['prefix' => 'edit'])
+
+                    <!-- Opsi Surat Pernyataan Tidak Menggunakan Kendaraan Dinas -->
+                    <div class="card mb-3 border border-info bg-info bg-opacity-10">
+                        <div class="card-body p-3">
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" name="include_vehicle_statement" value="1" id="edit_vehicle_stmt">
+                                <label class="form-check-label fw-bold text-dark small" for="edit_vehicle_stmt">
+                                    <i class="bi bi-file-earmark-text text-primary me-1"></i> Sertakan Surat Pernyataan Tidak Menggunakan Kendaraan Dinas
+                                </label>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Tindakan Penyimpanan -->
                     <div class="p-3 bg-light rounded border">
@@ -939,6 +1013,66 @@
         </div>
     </div>
 </div>
+
+<!-- ==============================================================
+     MODAL PENGINGAT TIMESTAMP FOTO GALERI
+     ============================================================== -->
+<div class="modal fade" id="galleryTimestampNoticeModal" tabindex="-1" aria-labelledby="galleryNoticeTitle" aria-hidden="true" style="z-index: 1065;">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 pb-0 pt-4 px-4">
+                <div class="d-flex align-items-center gap-2.5">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center bg-warning bg-opacity-10 text-warning" style="width: 44px; height: 44px;">
+                        <i class="bi bi-camera-fill fs-4"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="galleryNoticeTitle" style="font-size: 1.05rem;">
+                            Pengingat Foto Dokumentasi Galeri
+                        </h5>
+                        <div class="small text-muted" style="font-size: 0.76rem;">Syarat Keabsahan Pertanggungjawaban SPPD BPS</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body px-4 py-3">
+                <div class="p-3 rounded-3 bg-light border mb-3">
+                    <div class="d-flex gap-2.5 mb-2.5">
+                        <i class="bi bi-clock-history text-primary fs-5 mt-0.5"></i>
+                        <div>
+                            <strong class="text-dark small d-block">1. Wajib Memiliki Cap Waktu (Timestamp)</strong>
+                            <div class="text-secondary" style="font-size: 0.78rem;">Foto yang diunggah harus memuat watermark cap tanggal, jam, dan lokasi dari aplikasi kamera GPS/timestamp.</div>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2.5 mb-2.5">
+                        <i class="bi bi-calendar-check text-success fs-5 mt-0.5"></i>
+                        <div>
+                            <strong class="text-dark small d-block">2. Tanggal Foto Harus Sama dengan Tanggal Perjadin</strong>
+                            <div class="text-secondary" style="font-size: 0.78rem;">Jika kegiatan pendataan dilakukan kemarin, foto galeri yang diunggah harus bertanggal hari kemarin (sesuai pelaksanaan perjadin).</div>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2.5">
+                        <i class="bi bi-person-workspace text-info fs-5 mt-0.5"></i>
+                        <div>
+                            <strong class="text-dark small d-block">3. Menampilkan Aktivitas Riil Lapangan</strong>
+                            <div class="text-secondary" style="font-size: 0.78rem;">Foto dokumentasi memperlihatkan petugas saat melakukan wawancara responden atau aktivitas resmi di lokasi tugas.</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="small text-muted text-center" style="font-size: 0.74rem;">
+                    <i class="bi bi-shield-check text-success me-1"></i> Administrator akan memverifikasi keabsahan cap waktu foto sebelum menyetujui (ACC) laporan Anda.
+                </div>
+            </div>
+            <div class="modal-footer border-0 pt-0 px-4 pb-4 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-sm btn-light rounded-pill px-3" data-bs-dismiss="modal">
+                    Batal
+                </button>
+                <button type="button" id="btn_confirm_gallery_browse" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold shadow-sm" onclick="confirmOpenGallery()">
+                    <i class="bi bi-check-circle me-1"></i> Saya Mengerti, Buka Galeri
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -947,6 +1081,65 @@
     let createSigPad = null;
     let editSigPad = null;
     const CAN_DIRECT_DOWNLOAD_PDF = {{ auth()->user()->isPegawai() ? 'true' : 'false' }};
+
+    // ==============================================================
+    // LOGIKA UNGGAH GALERI FOTO & PENGINGAT TIMESTAMP
+    // ==============================================================
+    let currentGalleryPrefix = null;
+    let galleryNoticeModal = null;
+
+    function triggerGalleryUpload(prefix) {
+        currentGalleryPrefix = prefix;
+        const modalEl = document.getElementById('galleryTimestampNoticeModal');
+        if (!modalEl) {
+            const fileInput = document.getElementById(prefix + '_gallery_input');
+            if (fileInput) fileInput.click();
+            return;
+        }
+        if (!galleryNoticeModal) {
+            galleryNoticeModal = new bootstrap.Modal(modalEl);
+        }
+        galleryNoticeModal.show();
+    }
+
+    function confirmOpenGallery() {
+        if (galleryNoticeModal) {
+            galleryNoticeModal.hide();
+        }
+        if (currentGalleryPrefix) {
+            const fileInput = document.getElementById(currentGalleryPrefix + '_gallery_input');
+            if (fileInput) {
+                setTimeout(() => fileInput.click(), 250);
+            }
+        }
+    }
+
+    function handleGalleryFilesSelected(prefix, input) {
+        if (!input.files || input.files.length === 0) return;
+
+        const files = Array.from(input.files);
+        files.forEach(file => {
+            if (!file.type.match(/^image\/(jpeg|jpg|png|webp)$/i)) {
+                alert(`File "${file.name}" bukan format gambar yang didukung (gunakan JPG, PNG, atau WEBP).`);
+                return;
+            }
+
+            if (file.size > 10 * 1024 * 1024) {
+                alert(`File "${file.name}" melebihi batas ukuran maksimal (10 MB).`);
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const dataUrl = e.target.result;
+                const lastMod = file.lastModified ? new Date(file.lastModified) : new Date();
+                perjadinCamera.addGalleryPhoto(prefix, dataUrl, file.name, lastMod);
+            };
+            reader.readAsDataURL(file);
+        });
+
+        input.value = '';
+    }
 
     function setupSignatureCanvas(canvasId, hiddenInputId) {
         const canvas = document.getElementById(canvasId);
@@ -1026,10 +1219,56 @@
         createSigPad = setupSignatureCanvas('create_sig_canvas', 'create_signature_data');
         editSigPad = setupSignatureCanvas('edit_sig_canvas', 'edit_signature_data');
 
-        // Form submit handlers to guarantee signature sync
+        // Form submit handlers to guarantee signature sync & minimal 1 foto
         const createForm = document.getElementById('createReportForm');
         if (createForm) {
-            createForm.addEventListener('submit', function() {
+            createForm.addEventListener('submit', function(e) {
+                const actDate = document.getElementById('create_activity_date')?.value;
+                const signDate = document.getElementById('create_signing_date')?.value;
+                if (!actDate) {
+                    e.preventDefault();
+                    alert('Tanggal Perjalanan Dinas wajib diisi.');
+                    return false;
+                }
+                if (!signDate) {
+                    e.preventDefault();
+                    alert('Tanggal Penandatanganan wajib diisi.');
+                    return false;
+                }
+                if (signDate < actDate) {
+                    e.preventDefault();
+                    alert('Tanggal Penandatanganan (' + signDate + ') tidak boleh lebih awal dari Tanggal Perjalanan Dinas (' + actDate + ').');
+                    return false;
+                }
+                const schedId = document.getElementById('create_schedule_id')?.value;
+                if (schedId) {
+                    const sched = ALL_SCHEDULES.find(s => String(s.id) === String(schedId));
+                    if (sched) {
+                        if (sched.start_date_iso && actDate < sched.start_date_iso) {
+                            e.preventDefault();
+                            alert('Tanggal Perjalanan Dinas (' + actDate + ') tidak boleh sebelum tanggal awal jadwal kegiatan (' + sched.start_date_iso + ').');
+                            return false;
+                        }
+                        if (sched.end_date_iso && actDate > sched.end_date_iso) {
+                            e.preventDefault();
+                            alert('Tanggal Perjalanan Dinas (' + actDate + ') tidak boleh melewati batas akhir jadwal kegiatan (' + sched.end_date_iso + ').');
+                            return false;
+                        }
+                    }
+                }
+
+                // Wajib minimal 1 foto dokumentasi kegiatan lapangan
+                const photoCount = perjadinCamera.getCapturedCount('create');
+                if (photoCount < 1) {
+                    e.preventDefault();
+                    alert('Wajib melampirkan minimal 1 foto dokumentasi kegiatan lapangan! Silakan ambil foto via kamera langsung atau unggah dari galeri bertimestamp.');
+                    const camSection = document.getElementById('create_btn_start_cam') || document.getElementById('create_captured_empty');
+                    if (camSection) {
+                        camSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    return false;
+                }
+
                 if (createSigPad && createSigPad.hasDrawn()) {
                     document.getElementById('create_signature_data').value = createSigPad.toDataURL();
                 }
@@ -1038,7 +1277,49 @@
 
         const editForm = document.getElementById('editReportForm');
         if (editForm) {
-            editForm.addEventListener('submit', function() {
+            editForm.addEventListener('submit', function(e) {
+                const actDate = document.getElementById('edit_activity_date')?.value;
+                const signDate = document.getElementById('edit_signing_date')?.value;
+                if (!actDate) {
+                    e.preventDefault();
+                    alert('Tanggal Perjalanan Dinas wajib diisi.');
+                    return false;
+                }
+                if (!signDate) {
+                    e.preventDefault();
+                    alert('Tanggal Penandatanganan wajib diisi.');
+                    return false;
+                }
+                if (signDate < actDate) {
+                    e.preventDefault();
+                    alert('Tanggal Penandatanganan (' + signDate + ') tidak boleh lebih awal dari Tanggal Perjalanan Dinas (' + actDate + ').');
+                    return false;
+                }
+                const schedId = document.getElementById('edit_schedule_id')?.value;
+                if (schedId) {
+                    const sched = ALL_SCHEDULES.find(s => String(s.id) === String(schedId));
+                    if (sched) {
+                        if (sched.start_date_iso && actDate < sched.start_date_iso) {
+                            e.preventDefault();
+                            alert('Tanggal Perjalanan Dinas (' + actDate + ') tidak boleh sebelum tanggal awal jadwal kegiatan (' + sched.start_date_iso + ').');
+                            return false;
+                        }
+                        if (sched.end_date_iso && actDate > sched.end_date_iso) {
+                            e.preventDefault();
+                            alert('Tanggal Perjalanan Dinas (' + actDate + ') tidak boleh melewati batas akhir jadwal kegiatan (' + sched.end_date_iso + ').');
+                            return false;
+                        }
+                    }
+                }
+
+                const newCount = perjadinCamera.getCapturedCount('edit');
+                const existingRemaining = document.querySelectorAll('#edit_existing_photos_list .card:not(.d-none)');
+                if ((newCount + existingRemaining.length) < 1) {
+                    e.preventDefault();
+                    alert('Wajib melampirkan minimal 1 foto dokumentasi perjalanan dinas! Silakan ambil foto via kamera langsung atau unggah dari galeri bertimestamp.');
+                    return false;
+                }
+
                 if (editSigPad && editSigPad.hasDrawn()) {
                     document.getElementById('edit_signature_data').value = editSigPad.toDataURL();
                 }
@@ -1048,6 +1329,190 @@
 
     const ADMIN_BASIS_DEFAULTS = @json($basisDefaults);
     const AUTH_OFFICER_NAME = @json(auth()->user()->name);
+    const ALL_SCHEDULES = @json($mySchedules);
+
+    // ==============================================================
+    // LOGIKA AUTO-FILL & PENGUNCIAN KUOTA JADWAL PERJADIN
+    // ==============================================================
+    function onAssignmentChange(assignmentId) {
+        const schedSelect = document.getElementById('create_schedule_id');
+        if (!schedSelect) return;
+
+        // Reset pilihan jadwal saat kegiatan diganti
+        schedSelect.value = '';
+        onScheduleChange('');
+
+        let matchCount = 0;
+        let singleMatchVal = '';
+
+        Array.from(schedSelect.options).forEach(opt => {
+            if (!opt.value) return; // opsi placeholder awal
+            const asgn = opt.dataset.assignment;
+            if (!assignmentId || String(asgn) === String(assignmentId)) {
+                opt.style.display = '';
+                matchCount++;
+                singleMatchVal = opt.value;
+            } else {
+                opt.style.display = 'none';
+            }
+        });
+
+        // Jika hanya ada 1 jadwal untuk kegiatan ini, pilih otomatis
+        if (matchCount === 1) {
+            schedSelect.value = singleMatchVal;
+            onScheduleChange(singleMatchVal);
+        }
+    }
+
+    function onScheduleChange(scheduleId) {
+        const sched = ALL_SCHEDULES.find(s => String(s.id) === String(scheduleId));
+        const titleInput = document.getElementById('create_activity_title');
+        const asgnSelect = document.getElementById('create_assignment_id');
+        const originInput = document.getElementById('create_origin_location');
+        const destInput = document.getElementById('create_destination_location');
+        const actLocInput = document.getElementById('create_activity_location');
+        const purposeInput = document.getElementById('create_destination_purpose');
+        const banner = document.getElementById('create_quota_banner');
+        const bannerText = document.getElementById('create_quota_banner_text');
+        const submitBtn = document.getElementById('create_submit_btn');
+        const actDateInput = document.getElementById('create_activity_date');
+        const actDateHint = document.getElementById('create_activity_date_hint');
+
+        if (!sched) {
+            if (actDateInput) {
+                actDateInput.removeAttribute('min');
+                actDateInput.removeAttribute('max');
+            }
+            if (actDateHint) {
+                actDateHint.innerHTML = '<i class="bi bi-info-circle me-1"></i> Terkunci dalam rentang jadwal kegiatan.';
+            }
+            if (banner) {
+                banner.className = 'alert alert-info py-2 px-3 mb-3 d-flex align-items-center gap-2 small';
+                bannerText.innerHTML = 'Pilih <strong>Kegiatan</strong> &rarr; <strong>Jadwal Kegiatan</strong> di atas. Judul, rute lokasi asal-tujuan, dan narasi tujuan otomatis terisi &amp; kuota perjadin dikunci sesuai alokasi.';
+            }
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.title = '';
+            }
+            return;
+        }
+
+        // Auto-select Kegiatan jika belum dipilih
+        if (asgnSelect && sched.assignment_id && !asgnSelect.value) {
+            asgnSelect.value = sched.assignment_id;
+        }
+
+        // Auto-fill Data Jadwal
+        if (titleInput) titleInput.value = sched.title;
+        if (originInput) originInput.value = sched.origin_location || 'Kantor BPS Kabupaten Kolaka Utara';
+        if (destInput) destInput.value = sched.destination_location || '';
+        if (actLocInput) actLocInput.value = sched.destination_location || '';
+        if (purposeInput) purposeInput.value = sched.purpose_narrative || '';
+
+        // Rentang Tanggal Jadwal & Penguncian Tanggal Perjadin
+        if (actDateInput) {
+            if (sched.start_date_iso) actDateInput.min = sched.start_date_iso;
+            if (sched.end_date_iso) actDateInput.max = sched.end_date_iso;
+
+            // Sesuaikan tanggal jika di luar rentang jadwal
+            if (sched.start_date_iso && (!actDateInput.value || actDateInput.value < sched.start_date_iso)) {
+                actDateInput.value = sched.start_date_iso;
+            } else if (sched.end_date_iso && actDateInput.value > sched.end_date_iso) {
+                actDateInput.value = sched.end_date_iso;
+            }
+
+            if (actDateHint) {
+                actDateHint.innerHTML = `<i class="bi bi-calendar-range text-primary me-1"></i> Rentang Jadwal: <strong>${sched.start_date}</strong> s.d. <strong>${sched.end_date}</strong>`;
+            }
+            onActivityDateChange('create');
+        }
+
+        // Penguncian Kuota Perjadin
+        if (sched.is_locked) {
+            if (banner) {
+                banner.className = 'alert alert-danger py-2 px-3 mb-3 d-flex align-items-center gap-2 small fw-semibold';
+                bannerText.innerHTML = `<i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i> <span>KUOTA PERJADIN HABIS: Jatah kuota untuk jadwal ini adalah <strong>${sched.perjadin_quota} laporan</strong>, dan sudah terpakai <strong>${sched.used_count} laporan</strong>. Anda tidak dapat membuat laporan lagi untuk agenda ini.</span>`;
+            }
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.title = 'Kuota perjadin untuk jadwal ini telah habis (Maksimal ' + sched.perjadin_quota + ' laporan)';
+            }
+        } else {
+            if (banner) {
+                banner.className = 'alert alert-success py-2 px-3 mb-3 d-flex align-items-center gap-2 small';
+                bannerText.innerHTML = `<i class="bi bi-check-circle-fill text-success fs-5"></i> <span>Kuota Perjadin Tersedia: Sisa <strong>${sched.remaining_quota}</strong> dari <strong>${sched.perjadin_quota}</strong> laporan (Satuan: <strong>${sched.perjadin_unit}</strong>). Data jadwal otomatis dilengkapi.</span>`;
+            }
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.title = '';
+            }
+        }
+    }
+
+    function onEditScheduleChange(scheduleId) {
+        const sched = ALL_SCHEDULES.find(s => String(s.id) === String(scheduleId));
+        const actDateInput = document.getElementById('edit_activity_date');
+        const actDateHint = document.getElementById('edit_activity_date_hint');
+
+        if (!sched) {
+            if (actDateInput) {
+                actDateInput.removeAttribute('min');
+                actDateInput.removeAttribute('max');
+            }
+            if (actDateHint) {
+                actDateHint.innerHTML = '<i class="bi bi-info-circle me-1"></i> Terkunci dalam rentang jadwal kegiatan.';
+            }
+            return;
+        }
+
+        if (actDateInput) {
+            if (sched.start_date_iso) actDateInput.min = sched.start_date_iso;
+            if (sched.end_date_iso) actDateInput.max = sched.end_date_iso;
+
+            if (sched.start_date_iso && (!actDateInput.value || actDateInput.value < sched.start_date_iso)) {
+                actDateInput.value = sched.start_date_iso;
+            } else if (sched.end_date_iso && actDateInput.value > sched.end_date_iso) {
+                actDateInput.value = sched.end_date_iso;
+            }
+
+            if (actDateHint) {
+                actDateHint.innerHTML = `<i class="bi bi-calendar-range text-primary me-1"></i> Rentang Jadwal: <strong>${sched.start_date}</strong> s.d. <strong>${sched.end_date}</strong>`;
+            }
+            onActivityDateChange('edit');
+        }
+    }
+
+    function onActivityDateChange(prefix) {
+        const actInput = document.getElementById(prefix + '_activity_date');
+        const signInput = document.getElementById(prefix + '_signing_date');
+        const signHint = document.getElementById(prefix + '_signing_date_hint');
+        if (!actInput || !signInput) return;
+
+        const actVal = actInput.value;
+        if (actVal) {
+            signInput.min = actVal;
+            if (!signInput.value || signInput.value < actVal) {
+                signInput.value = actVal;
+            }
+            if (signHint) {
+                signHint.innerHTML = `<i class="bi bi-info-circle me-1"></i> Minimal tanggal <strong>${formatIndonesianDate(actVal)}</strong> (sama atau setelah tgl perjadin).`;
+            }
+            if (typeof perjadinCamera !== 'undefined' && typeof perjadinCamera.syncCapturedDates === 'function') {
+                perjadinCamera.syncCapturedDates(prefix);
+            }
+        }
+    }
+
+    function onSigningDateChange(prefix) {
+        const actInput = document.getElementById(prefix + '_activity_date');
+        const signInput = document.getElementById(prefix + '_signing_date');
+        if (!actInput || !signInput) return;
+
+        if (actInput.value && signInput.value && signInput.value < actInput.value) {
+            alert('Tanggal Penandatanganan tidak boleh lebih awal dari Tanggal Perjalanan Dinas (' + formatIndonesianDate(actInput.value) + '). Nilai akan disesuaikan otomatis.');
+            signInput.value = actInput.value;
+        }
+    }
 
     function clearCreateCanvas() {
         if (createSigPad) createSigPad.clear();
@@ -1059,6 +1524,17 @@
 
     function openEditModal(rep) {
         document.getElementById('editReportForm').action = '/petugas/reports/' + rep.id;
+
+        // Jadwal & Penugasan
+        if (document.getElementById('edit_schedule_id')) {
+            document.getElementById('edit_schedule_id').value = rep.schedule_id || '';
+        }
+        if (document.getElementById('edit_origin_location')) {
+            document.getElementById('edit_origin_location').value = rep.origin_location || 'Kantor BPS Kabupaten Kolaka Utara';
+        }
+        if (document.getElementById('edit_destination_location')) {
+            document.getElementById('edit_destination_location').value = rep.destination_location || rep.activity_location || '';
+        }
 
         // Tujuan & Waktu
         document.getElementById('edit_title').value = rep.activity_title || '';
@@ -1073,13 +1549,63 @@
         document.getElementById('edit_solutions').value = rep.solutions || '';
         document.getElementById('edit_recommendations').value = rep.recommendations || '-';
 
-        // Penandatanganan
+        // Tanggal Perjadin & Penandatanganan
+        const editActRaw = rep.activity_date ? rep.activity_date.substring(0, 10) : '';
+        const editActInput = document.getElementById('edit_activity_date');
+        if (editActInput) {
+            editActInput.value = editActRaw;
+        }
+
+        const editSignRaw = rep.resolved_signing_date || (rep.signing_date ? rep.signing_date.substring(0, 10) : editActRaw);
+        const editSignInput = document.getElementById('edit_signing_date');
+        if (editSignInput) {
+            editSignInput.value = editSignRaw;
+            if (editActRaw) {
+                editSignInput.min = editActRaw;
+            }
+        }
         document.getElementById('edit_signing_city').value = rep.signing_city || 'Lasusua';
-        const editSignRaw = rep.resolved_signing_date || (rep.signing_date ? rep.signing_date.substring(0, 10) : '');
-        document.getElementById('edit_signing_date_display').value = (editSignRaw ? formatIndonesianDate(editSignRaw) : '-') + ' (Otomatis tanggal input)';
+
+        if (rep.schedule_id) {
+            onEditScheduleChange(rep.schedule_id);
+            if (editActRaw && editActInput) {
+                editActInput.value = editActRaw;
+                onActivityDateChange('edit');
+            }
+        } else {
+            onActivityDateChange('edit');
+        }
 
         // Surat Pernyataan Checkbox (opsional)
         document.getElementById('edit_vehicle_stmt').checked = (rep.include_vehicle_statement === true || rep.include_vehicle_statement === 1);
+
+        // Bukti Nota Pengeluaran (tampilkan jika sudah ada atau beri peringatan jika biaya > Rp 170.000)
+        const editRecInput = document.getElementById('edit_expense_receipt_input');
+        const editRecExist = document.getElementById('edit_receipt_existing');
+        const editRecLink = document.getElementById('edit_receipt_existing_link');
+        const editRecAlert = document.getElementById('edit_receipt_alert');
+        const editRecCard = document.getElementById('edit_receipt_card');
+        if (editRecInput) editRecInput.value = '';
+        if (editRecExist && editRecLink) {
+            if (rep.expense_receipt_path) {
+                editRecExist.classList.remove('d-none');
+                editRecLink.href = storageMediaUrl(rep.expense_receipt_path);
+            } else {
+                editRecExist.classList.add('d-none');
+            }
+        }
+        const totalExpense = Number(rep.total_expense || 0);
+        if (editRecAlert && editRecCard) {
+            if (totalExpense > 170000 && !rep.expense_receipt_path) {
+                editRecAlert.classList.remove('d-none');
+                editRecCard.classList.remove('border-success');
+                editRecCard.classList.add('border-danger');
+            } else {
+                editRecAlert.classList.add('d-none');
+                editRecCard.classList.remove('border-danger');
+                editRecCard.classList.add('border-success');
+            }
+        }
 
         // Preview Signature jika sudah ada
         const sigContainer = document.getElementById('edit_current_sig_container');
@@ -1491,8 +2017,16 @@
             const ctx = canvas.getContext('2d');
             ctx.drawImage(video, 0, 0, targetW, targetH);
 
+            const actInput = document.getElementById(prefix + '_activity_date');
             const now = new Date();
-            const parts = formatNowParts(now);
+            let stampDate = new Date();
+            if (actInput && actInput.value) {
+                const partsDate = actInput.value.split('-').map(Number);
+                if (partsDate.length === 3) {
+                    stampDate.setFullYear(partsDate[0], partsDate[1] - 1, partsDate[2]);
+                }
+            }
+            const parts = formatNowParts(stampDate);
             const locLabel = getEffectiveLocationLabel(prefix);
             const officer = getFieldOfficerName(prefix) || 'Petugas Lapangan';
             const lat = st.coords ? st.coords.latitude : null;
@@ -1517,7 +2051,7 @@
                 lat,
                 lng,
                 acc,
-                capturedAtIso: now.toISOString(),
+                capturedAtIso: stampDate.toISOString(),
                 capturedLabel: parts.stamp,
                 locationName: locLabel,
                 timezone
@@ -1552,7 +2086,7 @@
             inputs.innerHTML = '';
 
             if (countBadge) {
-                countBadge.textContent = st.captured.length + ' Foto Baru';
+                countBadge.textContent = st.captured.length + ' Foto Terlampir';
             }
 
             if (st.captured.length === 0) {
@@ -1576,14 +2110,22 @@
                 col.className = 'col-6 col-md-4';
 
                 const card = document.createElement('div');
-                card.className = 'card h-100 border border-success shadow-sm p-2';
+                card.className = 'card h-100 border ' + (item.isGallery ? 'border-primary' : 'border-success') + ' shadow-sm p-2';
+
+                // Badge Sumber Foto
+                const badgeDiv = document.createElement('div');
+                badgeDiv.className = 'd-flex justify-content-between align-items-center mb-1';
+                badgeDiv.innerHTML = item.isGallery
+                    ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" style="font-size: 0.65rem;"><i class="bi bi-images me-1"></i>Galeri</span><span class="badge bg-light text-muted border font-monospace" style="font-size: 0.62rem;">Timestamp</span>'
+                    : '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill" style="font-size: 0.65rem;"><i class="bi bi-camera-fill me-1"></i>Kamera</span><span class="badge bg-light text-success border font-monospace" style="font-size: 0.62rem;">GPS Live</span>';
+                card.appendChild(badgeDiv);
 
                 const img = document.createElement('img');
                 img.src = item.dataUrl;
                 img.className = 'img-fluid rounded mb-2';
                 img.style.maxHeight = '140px';
                 img.style.objectFit = 'cover';
-                img.alt = 'Foto Kamera ' + (idx + 1);
+                img.alt = item.fileName || ('Foto ' + (idx + 1));
                 card.appendChild(img);
 
                 const timeDiv = document.createElement('div');
@@ -1620,18 +2162,76 @@
             });
         }
 
+        function addGalleryPhoto(prefix, dataUrl, fileName, lastModDate) {
+            const st = getState(prefix);
+            const actInput = document.getElementById(prefix + '_activity_date');
+            let stampDate = lastModDate instanceof Date && !isNaN(lastModDate) ? new Date(lastModDate) : new Date();
+            if (actInput && actInput.value) {
+                const partsDate = actInput.value.split('-').map(Number);
+                if (partsDate.length === 3) {
+                    stampDate.setFullYear(partsDate[0], partsDate[1] - 1, partsDate[2]);
+                }
+            }
+            const parts = formatNowParts(stampDate);
+            const locLabel = getEffectiveLocationLabel(prefix) || 'Wilayah Tugas Lapangan';
+            const timezone = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Asia/Makassar';
+
+            st.captured.push({
+                id: 'gal_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+                dataUrl: dataUrl,
+                lat: st.coords ? st.coords.latitude : null,
+                lng: st.coords ? st.coords.longitude : null,
+                acc: st.coords ? st.coords.accuracy : null,
+                capturedAtIso: stampDate.toISOString(),
+                capturedLabel: parts.stamp + ' (Galeri)',
+                locationName: locLabel + ' (Galeri Bertimestamp)',
+                timezone: timezone,
+                isGallery: true,
+                fileName: fileName || 'foto_galeri.jpg'
+            });
+
+            renderCaptured(prefix);
+        }
+
+        function syncCapturedDates(prefix) {
+            const actInput = document.getElementById(prefix + '_activity_date');
+            if (!actInput || !actInput.value) return;
+            const partsDate = actInput.value.split('-').map(Number);
+            if (partsDate.length !== 3) return;
+            const st = getState(prefix);
+            st.captured.forEach(item => {
+                const cur = new Date(item.capturedAtIso || new Date());
+                if (!isNaN(cur)) {
+                    cur.setFullYear(partsDate[0], partsDate[1] - 1, partsDate[2]);
+                    item.capturedAtIso = cur.toISOString();
+                    const parts = formatNowParts(cur);
+                    item.capturedLabel = parts.stamp + (item.isGallery ? ' (Galeri)' : '');
+                }
+            });
+            renderCaptured(prefix);
+        }
+
+        function getCapturedCount(prefix) {
+            const st = getState(prefix);
+            return st.captured.length;
+        }
+
         function reset(prefix) {
             const st = getState(prefix);
             st.captured = [];
             renderCaptured(prefix);
         }
 
-        return { start, stop, switchFacing, refreshGps, capture, reset };
+        return { start, stop, switchFacing, refreshGps, capture, reset, addGalleryPhoto, getCapturedCount, syncCapturedDates };
     })();
 
     document.addEventListener('DOMContentLoaded', function() {
         const createModalEl = document.getElementById('createReportModal');
         if (createModalEl) {
+            createModalEl.addEventListener('show.bs.modal', function() {
+                const createRecInput = document.getElementById('create_expense_receipt_input');
+                if (createRecInput) createRecInput.value = '';
+            });
             createModalEl.addEventListener('shown.bs.modal', function() {
                 perjadinCamera.reset('create');
                 perjadinCamera.start('create');

@@ -31,7 +31,7 @@ class AssignmentController extends Controller
         $isAssignmentPortalEnabled = $visibilityService->isGlobalEnabled();
         $assignmentEmptyMessage = $visibilityService->getEmptyMessage();
 
-        $visibleBaseQuery = AssignmentOfficer::where('user_id', $userId)
+        $visibleBaseQuery = AssignmentOfficer::active()->where('user_id', $userId)
             ->whereHas('assignment', fn($q) => $q->visibleToOfficer());
 
         $assignedTasks = (clone $visibleBaseQuery)
@@ -63,6 +63,10 @@ class AssignmentController extends Controller
         // Ensure officer only updates their own task
         if ($assignmentOfficer->user_id !== Auth::id()) {
             return back()->with('error', 'Anda tidak memiliki hak untuk memperbarui tugas ini.');
+        }
+
+        if (!$assignmentOfficer->is_active) {
+            return back()->with('error', 'Penugasan Anda pada kegiatan ini sedang dinonaktifkan oleh Administrator.');
         }
 
         $validated = $request->validate([
@@ -107,7 +111,7 @@ class AssignmentController extends Controller
         $status = $validated['status'];
         $taskIds = array_unique($validated['task_ids']);
 
-        $tasks = AssignmentOfficer::where('user_id', $userId)
+        $tasks = AssignmentOfficer::active()->where('user_id', $userId)
             ->whereIn('id', $taskIds)
             ->get();
 

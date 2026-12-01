@@ -13,6 +13,7 @@ class OfficerReport extends Model
     use HasFactory, SoftDeletes;
 
     public const LOCAL_TIMEZONE = 'Asia/Makassar';
+    public const RECEIPT_REQUIRED_THRESHOLD = 170000;
 
     protected $fillable = [
         'report_number',
@@ -33,12 +34,16 @@ class OfficerReport extends Model
         'signature_path',
         'include_vehicle_statement',
         'expense_items',
+        'expense_receipt_path',
         'ppk_name',
         'ppk_nip',
         'assignment_id',
+        'schedule_id',
         'activity_date',
         'activity_title',
         'activity_location',
+        'origin_location',
+        'destination_location',
         'work_description',
         'obstacles',
         'solutions',
@@ -82,6 +87,11 @@ class OfficerReport extends Model
     public function assignment(): BelongsTo
     {
         return $this->belongsTo(Assignment::class, 'assignment_id');
+    }
+
+    public function schedule(): BelongsTo
+    {
+        return $this->belongsTo(Schedule::class, 'schedule_id');
     }
 
     public function reviewer(): BelongsTo
@@ -215,6 +225,16 @@ class OfficerReport extends Model
     public function getTotalExpenseAttribute(): int
     {
         return array_sum(array_column($this->resolved_expense_items, 'amount'));
+    }
+
+    public function requiresExpenseReceipt(): bool
+    {
+        return $this->total_expense > self::RECEIPT_REQUIRED_THRESHOLD;
+    }
+
+    public function hasMissingRequiredReceipt(): bool
+    {
+        return $this->requiresExpenseReceipt() && empty($this->expense_receipt_path);
     }
 
     public function getTotalExpenseTerbilangAttribute(): string
@@ -395,6 +415,24 @@ class OfficerReport extends Model
         }
 
         return $items;
+    }
+
+    public static function sumExpenseItems(array $items): int
+    {
+        return array_sum(array_column($items, 'amount'));
+    }
+
+    public static function storeUploadedExpenseReceipt(\Illuminate\Http\Request $request, ?string $existingPath = null): ?string
+    {
+        if (!$request->hasFile('expense_receipt')) {
+            return $existingPath;
+        }
+
+        if ($existingPath && \Illuminate\Support\Facades\Storage::disk('public')->exists($existingPath)) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete($existingPath);
+        }
+
+        return $request->file('expense_receipt')->store('reports/receipts', 'public');
     }
 
     public function deleteAttachmentsByIds(array $ids): void

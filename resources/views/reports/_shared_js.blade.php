@@ -158,6 +158,103 @@
         recalcExpenses(tbodyId, totalId, terbilangId);
     }
 
+    function syncReceiptThresholdUI(prefix, totalAmount) {
+        const box = document.getElementById(prefix + '_receipt_box');
+        const header = document.getElementById(prefix + '_receipt_header');
+        const badge = document.getElementById(prefix + '_receipt_badge');
+        const alertBox = document.getElementById(prefix + '_receipt_alert');
+        if (!box) return;
+
+        const hasReceipt = box.getAttribute('data-has-receipt') === '1';
+        const needsReceipt = (Number(totalAmount) || 0) > 170000;
+
+        if (hasReceipt) {
+            box.className = 'rounded border border-success overflow-hidden mt-2';
+            if (header) header.className = 'py-1.5 px-3 fw-bold small d-flex flex-wrap justify-content-between align-items-center gap-1 bg-success-subtle text-success-emphasis';
+            if (badge) {
+                badge.className = 'badge bg-success rounded-pill';
+                badge.textContent = 'Nota Terlampir';
+            }
+            if (alertBox) alertBox.classList.add('d-none');
+        } else if (needsReceipt) {
+            box.className = 'rounded border border-danger overflow-hidden mt-2';
+            if (header) header.className = 'py-1.5 px-3 fw-bold small d-flex flex-wrap justify-content-between align-items-center gap-1 bg-danger-subtle text-danger-emphasis';
+            if (badge) {
+                badge.className = 'badge bg-danger rounded-pill';
+                badge.textContent = 'Wajib Nota (> 170rb)!';
+            }
+            if (alertBox) alertBox.classList.remove('d-none');
+        } else {
+            box.className = 'rounded border border-secondary-subtle overflow-hidden mt-2';
+            if (header) header.className = 'py-1.5 px-3 fw-bold small d-flex flex-wrap justify-content-between align-items-center gap-1 bg-light text-secondary';
+            if (badge) {
+                badge.className = 'badge bg-secondary rounded-pill';
+                badge.textContent = 'Opsional (≤ 170rb)';
+            }
+            if (alertBox) alertBox.classList.add('d-none');
+        }
+    }
+
+    function populateExpenseFields(prefix, rep, defaultLoc = '') {
+        const tbodyId = prefix + '_expense_list';
+        const totalId = prefix + '_expense_total';
+        const terbilangId = prefix + '_expense_terbilang';
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody) return;
+
+        const box = document.getElementById(prefix + '_receipt_box');
+        const hasReceipt = !!(rep && rep.expense_receipt_path);
+        if (box) box.setAttribute('data-has-receipt', hasReceipt ? '1' : '0');
+
+        tbody.innerHTML = '';
+        const items = (rep && Array.isArray(rep.resolved_expense_items) && rep.resolved_expense_items.length)
+            ? rep.resolved_expense_items
+            : (rep && Array.isArray(rep.expense_items) && rep.expense_items.length
+                ? rep.expense_items
+                : [{ description: buildDefaultExpenseDesc(defaultLoc), amount: 50000 }]);
+
+        items.forEach(item => {
+            addExpenseRow(tbodyId, totalId, terbilangId, item.description || '', Number(item.amount || 0));
+        });
+
+        const recExisting = document.getElementById(prefix + '_receipt_existing');
+        const recEmpty = document.getElementById(prefix + '_receipt_empty');
+        const recLink = document.getElementById(prefix + '_receipt_existing_link');
+        const recAnchor = document.getElementById(prefix + '_receipt_preview_anchor');
+        const recImg = document.getElementById(prefix + '_receipt_existing_img');
+        const recPdf = document.getElementById(prefix + '_receipt_pdf_badge');
+        const recInput = document.getElementById(prefix + '_expense_receipt_input');
+        if (recInput) recInput.value = '';
+
+        if (hasReceipt) {
+            const url = storageMediaUrl(rep.expense_receipt_path);
+            const isPdf = /\.pdf(\?|$)/i.test(String(rep.expense_receipt_path));
+            if (recExisting) recExisting.classList.remove('d-none');
+            if (recEmpty) recEmpty.classList.add('d-none');
+            if (recLink) recLink.href = url;
+            if (recAnchor) recAnchor.href = url;
+            if (recImg && recPdf) {
+                if (isPdf) {
+                    recImg.classList.add('d-none');
+                    recImg.src = '';
+                    recPdf.classList.remove('d-none');
+                } else {
+                    recImg.src = url;
+                    recImg.classList.remove('d-none');
+                    recPdf.classList.add('d-none');
+                }
+            }
+        } else {
+            if (recExisting) recExisting.classList.add('d-none');
+            if (recEmpty) recEmpty.classList.remove('d-none');
+            if (recImg) {
+                recImg.classList.add('d-none');
+                recImg.src = '';
+            }
+            if (recPdf) recPdf.classList.add('d-none');
+        }
+    }
+
     function recalcExpenses(tbodyId, totalId, terbilangId) {
         const tbody = document.getElementById(tbodyId);
         if (!tbody) return;
@@ -169,6 +266,9 @@
         const terbEl = document.getElementById(terbilangId);
         if (totalEl) totalEl.textContent = formatRupiah(total);
         if (terbEl) terbEl.textContent = terbilangRupiah(total);
+
+        const prefix = String(tbodyId).replace(/_expense_list$/, '');
+        syncReceiptThresholdUI(prefix, total);
     }
 
     function buildStPhrase(rep) {

@@ -150,6 +150,9 @@ class BastController extends Controller
             'status' => 'finalized',
         ]);
 
+        // Perbarui progress_status responden menjadi selesai setelah BAST terbit
+        $respondent->update(['progress_status' => 'selesai']);
+
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->insert('respondent_basts', [
                 'id' => $bast->id,
@@ -233,7 +236,7 @@ class BastController extends Controller
             ->count();
 
         $user = Auth::user();
-        $myAssignmentIds = AssignmentOfficer::where('user_id', $userId)->pluck('assignment_id');
+        $myAssignmentIds = AssignmentOfficer::active()->where('user_id', $userId)->pluck('assignment_id');
         $assignmentsQuery = Assignment::with(['officers' => fn ($q) => $q->orderBy('name')])
             ->orderBy('title');
 

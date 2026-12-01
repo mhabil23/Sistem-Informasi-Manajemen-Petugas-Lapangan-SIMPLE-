@@ -7,10 +7,13 @@ use App\Models\ActivityLog;
 use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
 use App\Models\Respondent;
+use App\Models\RespondentRejection;
 use App\Models\SpkrtPeriod;
 use App\Services\GoogleSheetService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class RespondentController extends Controller
 {
@@ -25,7 +28,7 @@ class RespondentController extends Controller
     {
         $userId = Auth::id();
 
-        $query = Respondent::with(['assignment', 'basts'])
+        $query = Respondent::with(['assignment', 'basts', 'latestRejection'])
             ->where('officer_id', $userId);
 
         if ($search = $request->input('search')) {
@@ -61,7 +64,7 @@ class RespondentController extends Controller
         $respondents = $query->latest('input_date')->paginate(10)->withQueryString();
 
         // Get activities assigned to this officer
-        $myAssignmentIds = AssignmentOfficer::where('user_id', $userId)->pluck('assignment_id');
+        $myAssignmentIds = AssignmentOfficer::active()->where('user_id', $userId)->pluck('assignment_id');
         $myAssignments = Assignment::whereIn('id', $myAssignmentIds)->get();
 
         // Target Kuota Responden from assigned activities
@@ -171,6 +174,7 @@ class RespondentController extends Controller
             'purpose' => ['required', 'string', 'max:500'],
             'assignment_id' => ['nullable', 'exists:assignments,id'],
             'input_date' => ['required', 'date'],
+            'progress_status' => ['nullable', 'string', 'in:belum_didata,sedang_didata,selesai'],
         ]);
 
         $headName = trim($request->input('family_head_name') ?: $request->input('name', ''));
@@ -182,6 +186,9 @@ class RespondentController extends Controller
         $validated['family_head_name'] = $headName;
         $validated['informant_name'] = trim($request->input('informant_name') ?: $headName);
         $validated['respondent_status'] = trim($request->input('respondent_status') ?: 'Kepala Keluarga (KRT)');
+        if ($request->filled('progress_status')) {
+            $validated['progress_status'] = $request->input('progress_status');
+        }
 
         $respondent->update($validated);
 
@@ -208,6 +215,109 @@ class RespondentController extends Controller
         );
 
         return back()->with('success', "Data responden '{$respondent->name}' berhasil diperbarui!");
+    }
+
+    /**
+     * Petugas Lapangan mengajukan Surat Pernyataan Penolakan Responden (Alur B).
+     */
+    public function submitRejection(Request $request, Respondent $respondent)
+    {
+        if ($respondent->officer_id !== Auth::id()) {
+            return back()->with('error', 'Anda tidak memiliki hak untuk mengajukan penolakan responden ini.');
+        }
+
+        $validated = $request->validate([
+            'rejection_date' => ['required', 'date'],
+            'reason' => ['required', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'signer_type' => ['required', 'in:respondent,witness'],
+            'witness_name' => ['nullable', 'required_if:signer_type,witness', 'string', 'max:255'],
+            'witness_position' => ['nullable', 'string', 'max:255'],
+            'signature_data' => ['nullable', 'string'],
+            'officer_signature_data' => ['nullable', 'string'],
+        ], [
+            'rejection_date.required' => 'Tanggal penolakan wajib diisi.',
+            'reason.required' => 'Alasan penolakan wajib dipilih.',
+            'witness_name.required_if' => 'Nama aparat/saksi wajib diisi jika responden menolak bertandatangan.',
+        ]);
+
+        // Simpan Tanda Tangan Canvas Responden / Saksi
+        $signaturePath = null;
+        if (!empty($request->input('signature_data')) && str_starts_with($request->input('signature_data'), 'data:image')) {
+            $data = $request->input('signature_data');
+            $data = substr($data, strpos($data, ',') + 1);
+            $data = base64_decode($data);
+            $fileName = 'signatures/rejections/' . uniqid('sign_resp_rej_') . '.png';
+            Storage::disk('public')->put($fileName, $data);
+            $signaturePath = $fileName;
+        }
+
+        // Simpan Tanda Tangan Petugas jika ada
+        $officerSignaturePath = null;
+        if (!empty($request->input('officer_signature_data')) && str_starts_with($request->input('officer_signature_data'), 'data:image')) {
+            $data = $request->input('officer_signature_data');
+            $data = substr($data, strpos($data, ',') + 1);
+            $data = base64_decode($data);
+            $fileName = 'signatures/rejections/' . uniqid('sign_off_rej_') . '.png';
+            Storage::disk('public')->put($fileName, $data);
+            $officerSignaturePath = $fileName;
+        }
+
+        $rejectionNumber = RespondentRejection::generateRejectionNumber();
+
+        $rejection = RespondentRejection::create([
+            'rejection_number' => $rejectionNumber,
+            'respondent_id' => $respondent->id,
+            'assignment_id' => $respondent->assignment_id,
+            'officer_id' => Auth::id(),
+            'rejection_date' => $validated['rejection_date'],
+            'reason' => $validated['reason'],
+            'notes' => $validated['notes'] ?? null,
+            'signer_type' => $validated['signer_type'],
+            'witness_name' => $validated['witness_name'] ?? null,
+            'witness_position' => $validated['witness_position'] ?? null,
+            'signature_path' => $signaturePath,
+            'officer_signature_path' => $officerSignaturePath,
+            'status' => RespondentRejection::STATUS_PENDING,
+        ]);
+
+        // Perbarui progress_status responden menjadi sedang_didata (penolakan diajukan)
+        $respondent->update([
+            'progress_status' => 'sedang_didata',
+        ]);
+
+        ActivityLog::log(
+            'create',
+            'respondents',
+            "Petugas " . Auth::user()->name . " mengajukan Surat Pernyataan Penolakan {$rejection->rejection_number} untuk responden {$respondent->name} (Menunggu ACC Admin)."
+        );
+
+        return redirect()->route('petugas.respondents.index')
+            ->with('success', "Surat Pernyataan Penolakan '{$rejection->rejection_number}' berhasil diajukan dengan Tanda Tangan Digital! Berkas dikirimkan ke Admin untuk diverifikasi & di-ACC.");
+    }
+
+    public function downloadRejectionPdf(RespondentRejection $rejection)
+    {
+        if ($rejection->officer_id !== Auth::id() && !Auth::user()->isAdmin()) {
+            abort(403);
+        }
+
+        $rejection->load(['respondent', 'officer', 'assignment', 'approver']);
+        $pdf = Pdf::loadView('pdf.respondent_rejection', compact('rejection'))->setPaper('a4', 'portrait');
+
+        return $pdf->download('Pernyataan-Penolakan-' . str_replace(['/', '\\'], '-', $rejection->rejection_number) . '.pdf');
+    }
+
+    public function previewRejectionPdf(RespondentRejection $rejection)
+    {
+        if ($rejection->officer_id !== Auth::id() && !Auth::user()->isAdmin()) {
+            abort(403);
+        }
+
+        $rejection->load(['respondent', 'officer', 'assignment', 'approver']);
+        $pdf = Pdf::loadView('pdf.respondent_rejection', compact('rejection'))->setPaper('a4', 'portrait');
+
+        return $pdf->stream('Pernyataan-Penolakan-' . str_replace(['/', '\\'], '-', $rejection->rejection_number) . '.pdf');
     }
 }
 

@@ -83,6 +83,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
     Route::post('/assignments/bulk-action', [\App\Http\Controllers\Admin\AssignmentController::class, 'bulkAction'])->name('assignments.bulk-action');
     Route::post('/assignments/{assignment}/officers', [\App\Http\Controllers\Admin\AssignmentController::class, 'assignOfficer'])->name('assignments.officers.assign');
     Route::put('/assignments/{assignment}/officers/{assignmentOfficer}', [\App\Http\Controllers\Admin\AssignmentController::class, 'updateOfficerTask'])->name('assignments.officers.update');
+    Route::patch('/assignments/{assignment}/officers/{assignmentOfficer}/toggle-active', [\App\Http\Controllers\Admin\AssignmentController::class, 'toggleOfficerActive'])->name('assignments.officers.toggle-active');
     Route::delete('/assignments/{assignment}/officers/{assignmentOfficer}', [\App\Http\Controllers\Admin\AssignmentController::class, 'removeOfficer'])->name('assignments.officers.remove');
 
     // Aksi Jadwal Kegiatan (CUD Admin)
@@ -92,6 +93,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
     Route::post('/schedules', [\App\Http\Controllers\Admin\ScheduleController::class, 'store'])->name('schedules.store');
     Route::put('/schedules/{schedule}', [\App\Http\Controllers\Admin\ScheduleController::class, 'update'])->name('schedules.update');
     Route::delete('/schedules/{schedule}', [\App\Http\Controllers\Admin\ScheduleController::class, 'destroy'])->name('schedules.destroy');
+
+    // Manajemen Petugas & Jatah Jadwal (Schedule Officers)
+    Route::post('/schedules/{schedule}/officers', [\App\Http\Controllers\Admin\ScheduleController::class, 'addOfficers'])->name('schedules.officers.store');
+    Route::put('/schedules/{schedule}/officers/{scheduleOfficer}', [\App\Http\Controllers\Admin\ScheduleController::class, 'updateOfficerQuota'])->name('schedules.officers.update');
+    Route::patch('/schedules/{schedule}/officers/{scheduleOfficer}/toggle-active', [\App\Http\Controllers\Admin\ScheduleController::class, 'toggleOfficerActive'])->name('schedules.officers.toggle-active');
+    Route::delete('/schedules/{schedule}/officers/{scheduleOfficer}', [\App\Http\Controllers\Admin\ScheduleController::class, 'removeOfficer'])->name('schedules.officers.destroy');
 
     // Periode & Akses Menu (Terpadu: SPKRT & Kontrol Menu Beranda)
     Route::get('/access-periods', [\App\Http\Controllers\Admin\SpkrtPeriodController::class, 'index'])->name('access-periods.index');
@@ -109,7 +116,12 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
     // Aksi Data Responden (CUD Admin)
     Route::post('/respondents', [\App\Http\Controllers\Admin\RespondentController::class, 'store'])->name('respondents.store');
     Route::put('/respondents/{respondent}', [\App\Http\Controllers\Admin\RespondentController::class, 'update'])->name('respondents.update');
+    Route::post('/respondents/{respondent}/deactivate', [\App\Http\Controllers\Admin\RespondentController::class, 'deactivate'])->name('respondents.deactivate');
+    Route::post('/respondents/{respondent}/activate', [\App\Http\Controllers\Admin\RespondentController::class, 'activate'])->name('respondents.activate');
     Route::delete('/respondents/{respondent}', [\App\Http\Controllers\Admin\RespondentController::class, 'destroy'])->name('respondents.destroy');
+    Route::patch('/respondent-rejections/{rejection}/approve', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'approve'])->name('respondents.rejections.approve');
+    Route::patch('/respondent-rejections/{rejection}/reject', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'rejectProposal'])->name('respondents.rejections.reject');
+    Route::post('/respondent-rejections/{rejection}/replacement', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'createReplacement'])->name('respondents.rejections.replacement');
 
     // Aksi BAST Responden (Create & Delete Admin)
     Route::post('/basts/respondents', [\App\Http\Controllers\Admin\RespondentBastController::class, 'store'])->name('basts.respondents.store');
@@ -172,13 +184,18 @@ Route::middleware(['auth', 'role:admin,pegawai'])->prefix('admin')->as('admin.')
 
     // Jadwal Kegiatan (Read/Monitoring)
     Route::get('/schedules', [\App\Http\Controllers\Admin\ScheduleController::class, 'index'])->name('schedules.index');
+    Route::get('/schedules/{schedule}', [\App\Http\Controllers\Admin\ScheduleController::class, 'show'])->name('schedules.show');
 
     // Data Responden (Read/Monitoring)
     Route::get('/respondents', [\App\Http\Controllers\Admin\RespondentController::class, 'index'])->name('respondents.index');
     Route::get('/respondents/{respondent}', [\App\Http\Controllers\Admin\RespondentController::class, 'show'])->name('respondents.show');
+    Route::get('/respondent-rejections', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'index'])->name('respondents.rejections.index');
+    Route::get('/respondent-rejections/{rejection}/download', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'downloadPdf'])->name('respondents.rejections.download');
+    Route::get('/respondent-rejections/{rejection}/preview', [\App\Http\Controllers\Admin\RespondentRejectionController::class, 'previewPdf'])->name('respondents.rejections.preview');
 
     // Progres Pendataan Lapangan (Monitoring Khusus Capaian Lapangan & Kinerja Petugas)
     Route::get('/field-progress', [\App\Http\Controllers\Admin\FieldProgressController::class, 'index'])->name('progress.field');
+    Route::get('/field-progress/officers/{officer}/respondents', [\App\Http\Controllers\Admin\FieldProgressController::class, 'officerRespondents'])->name('progress.field.officer-respondents');
     Route::get('/field-progress/export', [\App\Http\Controllers\Admin\FieldProgressController::class, 'exportExcel'])->name('progress.field.export');
 
     // Progres Pengolahan Dokumen (Monitoring, Update Tahapan & Export BPS)
@@ -231,6 +248,9 @@ Route::middleware(['auth', 'role:petugas,pegawai'])->prefix('petugas')->as('petu
     Route::get('/respondents', [\App\Http\Controllers\Petugas\RespondentController::class, 'index'])->name('respondents.index');
     Route::post('/respondents', [\App\Http\Controllers\Petugas\RespondentController::class, 'store'])->name('respondents.store');
     Route::put('/respondents/{respondent}', [\App\Http\Controllers\Petugas\RespondentController::class, 'update'])->name('respondents.update');
+    Route::post('/respondents/{respondent}/reject', [\App\Http\Controllers\Petugas\RespondentController::class, 'submitRejection'])->name('respondents.reject');
+    Route::get('/respondents/rejections/{rejection}/download', [\App\Http\Controllers\Petugas\RespondentController::class, 'downloadRejectionPdf'])->name('respondents.rejections.download');
+    Route::get('/respondents/rejections/{rejection}/preview', [\App\Http\Controllers\Petugas\RespondentController::class, 'previewRejectionPdf'])->name('respondents.rejections.preview');
 
     // BAST Responden (Petugas Lapangan)
     Route::get('/basts/respondents', [\App\Http\Controllers\Petugas\BastController::class, 'respondents'])->name('basts.respondents.index');

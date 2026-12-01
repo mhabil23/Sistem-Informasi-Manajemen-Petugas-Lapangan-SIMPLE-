@@ -45,6 +45,28 @@ class RespondentController extends Controller
             $query->where('assignment_id', $assignmentId);
         }
 
+        // 2b. Filter by Agenda (Schedule)
+        if ($scheduleId = $request->input('schedule_id')) {
+            $selectedSchedule = Schedule::with('scheduleOfficers')->find($scheduleId);
+            if ($selectedSchedule) {
+                $schedOfficerIds = $selectedSchedule->scheduleOfficers->pluck('user_id')->toArray();
+                if ($selectedSchedule->officer_id) {
+                    $schedOfficerIds[] = $selectedSchedule->officer_id;
+                }
+                $schedOfficerIds = array_values(array_unique(array_filter($schedOfficerIds)));
+
+                if ($selectedSchedule->assignment_id) {
+                    $query->where('assignment_id', $selectedSchedule->assignment_id);
+                }
+
+                if (!empty($schedOfficerIds)) {
+                    $query->whereIn('officer_id', $schedOfficerIds);
+                } elseif (!$selectedSchedule->assignment_id) {
+                    $query->whereRaw('1 = 0');
+                }
+            }
+        }
+
         // 3. Filter by Officer
         if ($officerId = $request->input('officer_id')) {
             $query->where('officer_id', $officerId);
@@ -55,7 +77,16 @@ class RespondentController extends Controller
             $query->where('district', $district);
         }
 
-        // 5. Filter by BAST Status
+        // 5. Filter by Sample Status (Aktif vs Nonaktif / Ganti Sampel)
+        if ($sampleStatus = $request->input('sample_status')) {
+            if ($sampleStatus === 'active') {
+                $query->where('is_active', true);
+            } elseif ($sampleStatus === 'inactive') {
+                $query->where('is_active', false);
+            }
+        }
+
+        // Backward compatibility for BAST status if requested
         if ($request->filled('bast_status')) {
             if ($request->input('bast_status') === 'with_bast') {
                 $query->has('basts');
@@ -69,7 +100,7 @@ class RespondentController extends Controller
             $query->where('progress_status', $progressStatus);
         }
 
-        // 6. Filter by Date
+        // 7. Filter by Date
         if ($dateFrom = $request->input('date_from')) {
             $query->whereDate('input_date', '>=', $dateFrom);
         }
@@ -77,8 +108,10 @@ class RespondentController extends Controller
             $query->whereDate('input_date', '<=', $dateTo);
         }
 
-        // 7. Statistics
+        // 8. Statistics
         $totalRespondents = Respondent::count();
+        $activeRespondentsCount = Respondent::where('is_active', true)->count();
+        $inactiveRespondentsCount = Respondent::where('is_active', false)->count();
         $thisMonthCount = Respondent::whereMonth('input_date', now()->month)
                                     ->whereYear('input_date', now()->year)
                                     ->count();
@@ -97,6 +130,8 @@ class RespondentController extends Controller
             'respondents',
             'search',
             'totalRespondents',
+            'activeRespondentsCount',
+            'inactiveRespondentsCount',
             'thisMonthCount',
             'uniqueAgencies',
             'withBastCount',
@@ -123,6 +158,10 @@ class RespondentController extends Controller
             'assignment_id' => ['nullable', 'exists:assignments,id'],
             'officer_id' => ['required', 'exists:users,id'],
             'input_date' => ['required', 'date'],
+            'is_active' => ['nullable', 'boolean'],
+            'inactive_reason' => ['nullable', 'string', 'max:100'],
+            'inactive_notes' => ['nullable', 'string', 'max:1000'],
+            'replacement_for_id' => ['nullable', 'exists:respondents,id'],
         ], [
             'address.required' => 'Alamat responden wajib diisi.',
             'officer_id.required' => 'Petugas Lapangan / PPL wajib dipilih.',
@@ -139,6 +178,7 @@ class RespondentController extends Controller
         $validated['informant_name'] = trim($request->input('informant_name') ?: $headName);
         $validated['respondent_status'] = trim($request->input('respondent_status') ?: 'Kepala Keluarga (KRT)');
         $validated['agency'] = trim($request->input('agency') ?: 'Rumah Tangga');
+        $validated['is_active'] = $request->has('is_active') ? (bool) $request->input('is_active') : true;
 
         if (empty($validated['purpose'])) {
             if (!empty($validated['assignment_id'])) {
@@ -204,6 +244,10 @@ class RespondentController extends Controller
             'assignment_id' => ['nullable', 'exists:assignments,id'],
             'officer_id' => ['required', 'exists:users,id'],
             'input_date' => ['required', 'date'],
+            'is_active' => ['nullable', 'boolean'],
+            'inactive_reason' => ['nullable', 'string', 'max:100'],
+            'inactive_notes' => ['nullable', 'string', 'max:1000'],
+            'replacement_for_id' => ['nullable', 'exists:respondents,id'],
         ], [
             'address.required' => 'Alamat responden wajib diisi.',
             'officer_id.required' => 'Petugas Lapangan / PPL wajib dipilih.',
@@ -220,6 +264,14 @@ class RespondentController extends Controller
         $validated['informant_name'] = trim($request->input('informant_name') ?: $headName);
         $validated['respondent_status'] = trim($request->input('respondent_status') ?: 'Kepala Keluarga (KRT)');
         $validated['agency'] = trim($request->input('agency') ?: 'Rumah Tangga');
+
+        if ($request->has('is_active')) {
+            $validated['is_active'] = (bool) $request->input('is_active');
+            if ($validated['is_active']) {
+                $validated['inactive_reason'] = null;
+                $validated['inactive_notes'] = null;
+            }
+        }
 
         if (empty($validated['purpose'])) {
             if (!empty($validated['assignment_id'])) {
@@ -256,6 +308,47 @@ class RespondentController extends Controller
         );
 
         return back()->with('success', "Data responden '{$respondent->name}' berhasil diperbarui!");
+    }
+
+    public function deactivate(Request $request, Respondent $respondent)
+    {
+        $validated = $request->validate([
+            'inactive_reason' => ['required', 'string', 'max:100'],
+            'inactive_notes' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'inactive_reason.required' => 'Alasan penonaktifan / penolakan sampel wajib dipilih.',
+        ]);
+
+        $respondent->update([
+            'is_active' => false,
+            'inactive_reason' => $validated['inactive_reason'],
+            'inactive_notes' => $validated['inactive_notes'] ?? null,
+        ]);
+
+        ActivityLog::log(
+            'update',
+            'respondents',
+            "Menonaktifkan sampel responden: {$respondent->name} (Alasan: {$validated['inactive_reason']})."
+        );
+
+        return back()->with('success', "Sampel responden '{$respondent->name}' berhasil dinonaktifkan (Alasan: {$validated['inactive_reason']}). Data lama tetap tersimpan sebagai histori penolakan.");
+    }
+
+    public function activate(Respondent $respondent)
+    {
+        $respondent->update([
+            'is_active' => true,
+            'inactive_reason' => null,
+            'inactive_notes' => null,
+        ]);
+
+        ActivityLog::log(
+            'update',
+            'respondents',
+            "Mengaktifkan kembali sampel responden: {$respondent->name}."
+        );
+
+        return back()->with('success', "Sampel responden '{$respondent->name}' berhasil diaktifkan kembali.");
     }
 
     public function destroy(Respondent $respondent)

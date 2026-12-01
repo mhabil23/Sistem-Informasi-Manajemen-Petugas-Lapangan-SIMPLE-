@@ -176,8 +176,8 @@
 <div class="bento-card-clean p-3 mb-3">
     <form method="GET" action="{{ route('admin.respondents.index') }}" class="row g-2 align-items-center">
         <!-- Filter Kegiatan -->
-        <div class="col-xl-2 col-lg-4 col-md-6">
-            <select name="assignment_id" id="filter_resp_assignment" class="form-select" onchange="syncRespondentOfficerDropdown('filter_resp_assignment', 'filter_resp_officer', null)">
+        <div class="col-xl col-lg-3 col-md-6">
+            <select name="assignment_id" id="filter_resp_assignment" class="form-select" onchange="syncRespondentOfficerDropdown('filter_resp_assignment', 'filter_resp_officer', null); filterImportAgendas(this.value, 'filter_resp_schedule');">
                 <option value="">-- Pilih Kegiatan --</option>
                 @foreach($assignments as $assignment)
                     <option value="{{ $assignment->id }}" {{ request('assignment_id') == $assignment->id ? 'selected' : '' }}>{{ $assignment->title }}</option>
@@ -185,8 +185,20 @@
             </select>
         </div>
 
+        <!-- Filter Agenda -->
+        <div class="col-xl col-lg-3 col-md-6">
+            <select name="schedule_id" id="filter_resp_schedule" class="form-select">
+                <option value="">-- Pilih Agenda --</option>
+                @foreach($agendas as $ag)
+                    <option value="{{ $ag->id }}" data-assignment="{{ $ag->assignment_id }}" {{ request('schedule_id') == $ag->id ? 'selected' : '' }}>
+                        {{ $ag->title }}@if($ag->start_time) ({{ \Carbon\Carbon::parse($ag->start_time)->format('d M Y') }})@endif
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
         <!-- Filter Petugas / PPL -->
-        <div class="col-xl-2 col-lg-4 col-md-6">
+        <div class="col-xl col-lg-3 col-md-4">
             <select name="officer_id" id="filter_resp_officer" class="form-select">
                 <option value="">-- Pilih Petugas --</option>
                 @foreach($officers as $officer)
@@ -196,7 +208,7 @@
         </div>
 
         <!-- Filter Wilayah / Kecamatan -->
-        <div class="col-xl-2 col-lg-4 col-md-4">
+        <div class="col-xl col-lg-3 col-md-4">
             <select name="district" class="form-select">
                 <option value="">-- Pilih Kecamatan --</option>
                 @foreach($districts as $d)
@@ -205,17 +217,17 @@
             </select>
         </div>
 
-        <!-- Filter Status BAST -->
-        <div class="col-xl-1 col-lg-3 col-md-4">
-            <select name="bast_status" class="form-select px-2">
-                <option value="">-- Status BAST --</option>
-                <option value="with_bast" {{ request('bast_status') === 'with_bast' ? 'selected' : '' }}>Ada BAST</option>
-                <option value="without_bast" {{ request('bast_status') === 'without_bast' ? 'selected' : '' }}>Belum BAST</option>
+        <!-- Filter Status Sampel (Aktif / Nonaktif) -->
+        <div class="col-xl col-lg-3 col-md-4">
+            <select name="sample_status" class="form-select px-2">
+                <option value="">-- Status Sampel --</option>
+                <option value="active" {{ request('sample_status') === 'active' ? 'selected' : '' }}>🟢 Sampel Aktif</option>
+                <option value="inactive" {{ request('sample_status') === 'inactive' ? 'selected' : '' }}>🔴 Nonaktif (Ganti Sampel)</option>
             </select>
         </div>
 
         <!-- Filter Status Progres Lapangan -->
-        <div class="col-xl-2 col-lg-3 col-md-4">
+        <div class="col-xl col-lg-3 col-md-4">
             <select name="progress_status" class="form-select">
                 <option value="">-- Status Pendataan --</option>
                 <option value="belum_didata" {{ request('progress_status') === 'belum_didata' ? 'selected' : '' }}>Belum Didata</option>
@@ -224,20 +236,26 @@
             </select>
         </div>
 
-        <!-- Cari Responden & Tombol Aksi (Persis seperti Progres Pendataan Lapangan) -->
-        <div class="col-xl-3 col-lg-6 col-md-12">
+        <!-- Cari Responden -->
+        <div class="col-xl-2 col-lg-4 col-md-8">
             <div class="input-group">
-                <input type="text" name="search" class="form-control" placeholder="Cari nama, KRT, HP, alamat..." value="{{ $search ?? request('search') }}">
-                <button type="submit" class="btn text-white fw-bold px-3 d-flex align-items-center gap-1" style="background: var(--bps-orange, #F37021);" title="Terapkan Pencarian">
+                <span class="input-group-text bg-white border-end-0 text-muted px-2">
                     <i class="bi bi-search"></i>
-                    <span>Cari</span>
-                </button>
-                @if(request()->hasAny(['search', 'assignment_id', 'officer_id', 'district', 'bast_status', 'progress_status', 'date_from', 'date_to']))
-                    <a href="{{ route('admin.respondents.index') }}" class="btn btn-outline-secondary px-2.5 d-flex align-items-center justify-content-center" title="Reset Semua Filter">
-                        <i class="bi bi-arrow-clockwise"></i>
-                    </a>
-                @endif
+                </span>
+                <input type="text" name="search" class="form-control border-start-0 ps-1" placeholder="Cari nama, KRT..." value="{{ $search ?? request('search') }}">
             </div>
+        </div>
+
+        <!-- Tombol Filter & Reset -->
+        <div class="col-xl-auto col-lg-2 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2 px-3.5" title="Terapkan Filter">
+                <i class="bi bi-funnel-fill"></i>
+            </button>
+            @if(request()->hasAny(['search', 'assignment_id', 'schedule_id', 'officer_id', 'district', 'sample_status', 'progress_status', 'date_from', 'date_to']))
+                <a href="{{ route('admin.respondents.index') }}" class="btn btn-outline-secondary rounded-pill px-3 d-flex align-items-center justify-content-center" title="Reset Semua Filter">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </a>
+            @endif
         </div>
     </form>
 </div>
@@ -249,7 +267,13 @@
             <h6 class="fw-bold text-dark mb-0" style="font-size: 0.92rem;">
                 Daftar Responden Lapangan
             </h6>
-            <span class="text-muted" style="font-size: 0.7rem;">Total {{ $respondents->total() }} responden terdaftar dalam sistem</span>
+            <span class="text-muted" style="font-size: 0.7rem;">
+                Total {{ $respondents->total() }} responden terdaftar dalam database
+                @if(isset($activeRespondentsCount) && isset($inactiveRespondentsCount))
+                    • <span class="text-success fw-semibold">{{ $activeRespondentsCount }} Aktif</span>
+                    • <span class="text-danger fw-semibold">{{ $inactiveRespondentsCount }} Nonaktif</span>
+                @endif
+            </span>
         </div>
         <div class="d-flex align-items-center gap-2">
             <span class="badge bg-light text-secondary border px-2.5 py-1.5 rounded-pill" style="font-size: 0.7rem;">
@@ -272,17 +296,17 @@
                 <tr>
                     <th style="width: 12%;"><i class="bi bi-person-check-fill me-1 text-success"></i> Pengawas / PML</th>
                     <th style="width: 13%;"><i class="bi bi-person-badge-fill me-1 text-primary"></i> Petugas / PPL</th>
-                    <th style="width: 18%;"><i class="bi bi-person-fill me-1 text-primary"></i> Kepala Keluarga &amp; Responden</th>
+                    <th style="width: 17%;"><i class="bi bi-person-fill me-1 text-primary"></i> Kepala Keluarga &amp; Responden</th>
                     <th style="width: 9%;"><i class="bi bi-building me-1 text-muted"></i> Instansi</th>
-                    <th style="width: 15%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Alamat &amp; Wilayah</th>
+                    <th style="width: 14%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Alamat &amp; Wilayah</th>
                     <th style="width: 12%;"><i class="bi bi-briefcase me-1 text-muted"></i> Kegiatan Terkait</th>
-                    <th class="text-center" style="width: 11%;"><i class="bi bi-patch-check me-1 text-success"></i> Status &amp; BAST</th>
-                    <th class="text-end pe-2" style="width: 10%;">Aksi</th>
+                    <th class="text-center" style="width: 12%;"><i class="bi bi-shield-check me-1 text-primary"></i> Status Sampel</th>
+                    <th class="text-end pe-2" style="width: 11%;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($respondents as $resp)
-                    <tr>
+                    <tr class="{{ !$resp->is_active ? 'bg-light-subtle opacity-75' : '' }}">
                         <!-- 1. Pengawas / PML -->
                         <td>
                             @php
@@ -331,7 +355,7 @@
                             </div>
                         </td>
 
-                        <!-- 2. Kepala Keluarga & Responden -->
+                        <!-- 3. Kepala Keluarga & Responden -->
                         <td>
                             <div class="fw-bold text-dark text-truncate mb-0.5" style="font-size: 0.82rem;" title="{{ $resp->family_head_name ?? $resp->name }}">
                                 {{ $resp->family_head_name ?? $resp->name }}
@@ -350,14 +374,14 @@
                             </div>
                         </td>
 
-                        <!-- 3. Instansi -->
+                        <!-- 4. Instansi -->
                         <td>
                             <span class="badge bg-light text-primary border text-truncate d-inline-block text-start w-100" style="font-size: 0.72rem;" title="{{ $resp->agency }}">
                                 {{ $resp->agency }}
                             </span>
                         </td>
 
-                        <!-- 4. Alamat & Wilayah -->
+                        <!-- 5. Alamat & Wilayah -->
                         <td>
                             <div class="small text-secondary text-truncate d-flex align-items-center gap-1" style="font-size: 0.76rem;" title="{{ $resp->address }}">
                                 <i class="bi bi-geo-alt-fill text-danger flex-shrink-0"></i>
@@ -372,22 +396,29 @@
                             @endif
                         </td>
 
-                        <!-- 5. Kegiatan Terkait -->
+                        <!-- 6. Kegiatan Terkait -->
                         <td>
                             <span class="small fw-semibold text-dark text-truncate d-block" style="font-size: 0.76rem;" title="{{ $resp->assignment ? $resp->assignment->title : '-' }}">
                                 {{ $resp->assignment ? $resp->assignment->title : '-' }}
                             </span>
                         </td>
+
+                        <!-- 7. Status Sampel (Aktif/Nonaktif & Progres Pendataan) -->
                         <td class="text-center">
                             <div class="d-flex flex-column align-items-center justify-content-center gap-1">
-                                {!! $resp->progress_status_badge !!}
-                                @if($resp->basts->isNotEmpty())
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 text-nowrap" style="font-size: 0.64rem;" title="Sudah terbit {{ $resp->basts->count() }} BAST">
-                                        <i class="bi bi-file-earmark-check-fill me-0.5"></i> {{ $resp->basts->count() }} BAST
+                                {!! $resp->sample_status_badge !!}
+                                @if($resp->is_active)
+                                    {!! $resp->progress_status_badge !!}
+                                @endif
+                                @if(!$resp->is_active && $resp->inactive_reason)
+                                    <span class="text-danger small" style="font-size: 0.64rem;" title="{{ $resp->inactive_notes }}">
+                                        <i class="bi bi-exclamation-circle me-0.5"></i>{{ $resp->inactive_reason }}
                                     </span>
                                 @endif
                             </div>
                         </td>
+
+                        <!-- 8. Aksi -->
                         <td class="text-end pe-2">
                             <div class="d-flex align-items-center justify-content-end gap-1">
                                 <!-- Detail Modal Trigger -->
@@ -400,6 +431,28 @@
                                 </button>
 
                                 @if(auth()->user()->isAdmin())
+                                    @if($resp->is_active)
+                                        <!-- Tombol Nonaktifkan Sampel (Jika Responden Menolak / Pindah) -->
+                                        <button type="button" 
+                                                class="bento-action-btn text-danger border-danger-subtle bg-danger-subtle" 
+                                                title="Nonaktifkan Sampel (Menolak / Pindah)" 
+                                                data-bs-toggle="tooltip"
+                                                onclick="openDeactivateRespondentModal({{ json_encode($resp) }})">
+                                            <i class="bi bi-person-x"></i>
+                                        </button>
+                                    @else
+                                        <!-- Tombol Aktifkan Kembali Sampel -->
+                                        <form method="POST" action="{{ route('admin.respondents.activate', $resp) }}" class="d-inline" onsubmit="return confirm('Aktifkan kembali sampel responden {{ addslashes($resp->name) }}?');">
+                                            @csrf
+                                            <button type="submit" 
+                                                    class="bento-action-btn text-success border-success-subtle bg-success-subtle" 
+                                                    title="Aktifkan Kembali Sampel" 
+                                                    data-bs-toggle="tooltip">
+                                                <i class="bi bi-arrow-clockwise"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+
                                     <!-- Edit -->
                                     <button type="button" 
                                             class="bento-action-btn btn-edit" 
@@ -703,7 +756,7 @@
                         <div class="form-text small">Otomatis terisi saat Kegiatan Terkait dipilih (dapat diedit bila perlu).</div>
                     </div>
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-7">
                             <label class="form-label small fw-semibold text-secondary">
                                 <i class="bi bi-person-gear text-primary me-1"></i> PETUGAS LAPANGAN / PPL (ALOKASI SAMPEL) <span class="text-danger">*</span>
@@ -720,6 +773,34 @@
                             <label class="form-label small fw-semibold text-secondary">TANGGAL INPUT <span class="text-danger">*</span></label>
                             <input type="date" name="input_date" class="form-control" value="{{ now()->toDateString() }}" required>
                         </div>
+                    </div>
+
+                    <!-- Status Sampel (Aktif / Nonaktif) -->
+                    <div class="p-2.5 rounded-3 bg-light border">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">
+                                    <i class="bi bi-shield-check text-success me-1"></i> STATUS SAMPEL RESPONDEN <span class="text-danger">*</span>
+                                </label>
+                                <select name="is_active" id="admin_create_is_active" class="form-select" onchange="toggleCreateInactiveReason(this.value)">
+                                    <option value="1" selected>🟢 Sampel Aktif (Siap Dicacah)</option>
+                                    <option value="0">🔴 Sampel Nonaktif (Menolak / Pindah / Ganti)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6" id="admin_create_inactive_reason_group" style="display: none;">
+                                <label class="form-label small fw-semibold text-secondary mb-1">
+                                    <i class="bi bi-exclamation-triangle text-danger me-1"></i> ALASAN NONAKTIF
+                                </label>
+                                <select name="inactive_reason" id="admin_create_inactive_reason" class="form-select">
+                                    <option value="Menolak">Menolak Dicacah / Survei</option>
+                                    <option value="Pindah Domisili">Pindah Domisili Keluar Wilayah</option>
+                                    <option value="Tidak Ditemukan">Tidak Ditemukan (Setelah Kunjungan Berulang)</option>
+                                    <option value="Bangunan Kosong">Bangunan Kosong / Rusak</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-text small mt-1">Pilih Nonaktif jika responden menolak didata; data tetap tersimpan sebagai histori pergantian sampel.</div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
@@ -854,7 +935,7 @@
                         <input type="text" id="edit_resp_purpose" name="purpose" class="form-control">
                     </div>
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-7">
                             <label class="form-label small fw-semibold text-secondary">
                                 <i class="bi bi-person-gear text-primary me-1"></i> PETUGAS LAPANGAN / PPL (ALOKASI SAMPEL) <span class="text-danger">*</span>
@@ -872,11 +953,99 @@
                             <input type="date" id="edit_resp_date" name="input_date" class="form-control" required>
                         </div>
                     </div>
+
+                    <!-- Status Sampel (Aktif / Nonaktif) & Alasan -->
+                    <div class="p-2.5 rounded-3 bg-light border">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">
+                                    <i class="bi bi-shield-check text-success me-1"></i> STATUS SAMPEL RESPONDEN <span class="text-danger">*</span>
+                                </label>
+                                <select name="is_active" id="edit_resp_is_active" class="form-select" onchange="toggleEditInactiveReason(this.value)">
+                                    <option value="1">🟢 Sampel Aktif (Siap Dicacah)</option>
+                                    <option value="0">🔴 Sampel Nonaktif (Menolak / Pindah / Ganti)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6" id="edit_resp_inactive_reason_group" style="display: none;">
+                                <label class="form-label small fw-semibold text-secondary mb-1">
+                                    <i class="bi bi-exclamation-triangle text-danger me-1"></i> ALASAN NONAKTIF
+                                </label>
+                                <select name="inactive_reason" id="edit_resp_inactive_reason" class="form-select">
+                                    <option value="Menolak">Menolak Dicacah / Survei</option>
+                                    <option value="Pindah Domisili">Pindah Domisili Keluar Wilayah</option>
+                                    <option value="Tidak Ditemukan">Tidak Ditemukan (Setelah Kunjungan Berulang)</option>
+                                    <option value="Bangunan Kosong">Bangunan Kosong / Rusak</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-12" id="edit_resp_inactive_notes_group" style="display: none;">
+                                <label class="form-label small fw-semibold text-secondary mb-1">CATATAN ALASAN PENONAKTIFAN</label>
+                                <input type="text" name="inactive_notes" id="edit_resp_inactive_notes" class="form-control form-control-sm" placeholder="Contoh: Responden menolak saat dikunjungi...">
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
                     <button type="submit" class="btn-bps-orange py-1.5 px-3" style="font-size: 0.82rem;">
                         <i class="bi bi-check-lg me-1"></i> Simpan Perubahan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ==============================================================
+     MODAL NONAKTIFKAN SAMPEL (PENOLAKAN / GANTI SAMPEL)
+     ============================================================== -->
+<div class="modal fade" id="deactivateRespondentModal" tabindex="-1" aria-labelledby="deactivateRespondentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-danger" style="width: 32px; height: 32px;">
+                        <i class="bi bi-person-x-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="deactivateRespondentModalLabel">
+                            Nonaktifkan Sampel Responden
+                        </h6>
+                        <span class="text-muted" style="font-size: 0.72rem;">Tandai penolakan atau pergantian sampel lapangan</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="deactivateRespondentForm" method="POST">
+                @csrf
+                <div class="modal-body p-4">
+                    <div class="alert alert-warning border-0 rounded-3 p-3 mb-3" style="font-size: 0.78rem;">
+                        <div class="fw-bold mb-1"><i class="bi bi-info-circle-fill me-1"></i> Data Responden Tidak Dihapus</div>
+                        <div>Responden <strong id="deact_resp_name" class="text-dark"></strong> akan ditandai <strong>NONAKTIF</strong> dalam database agar rekam jejak histori penolakan atau pergantian sampel tetap tersimpan rapi dan dapat diaudit.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary mb-1">
+                            ALASAN PENONAKTIFAN / PENOLAKAN <span class="text-danger">*</span>
+                        </label>
+                        <select name="inactive_reason" class="form-select" required>
+                            <option value="Menolak" selected>Responden Menolak Dicacah / Survei</option>
+                            <option value="Pindah Domisili">Responden Pindah Domisili Keluar Wilayah</option>
+                            <option value="Tidak Ditemukan">Responden Tidak Ditemukan</option>
+                            <option value="Bangunan Kosong">Bangunan Kosong / Rusak</option>
+                            <option value="Lainnya">Lainnya</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary mb-1">CATATAN KETERANGAN TAMBAHAN</label>
+                        <textarea name="inactive_notes" class="form-control" rows="2" placeholder="Catatan detail penolakan (misal: Menolak pada kunjungan ke-2 karena kesibukan kerja...)"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
+                    <button type="submit" class="btn btn-danger rounded-pill px-3 py-1.5 fw-bold" style="font-size: 0.82rem;">
+                        <i class="bi bi-person-x me-1"></i> Konfirmasi Nonaktifkan
                     </button>
                 </div>
             </form>
@@ -914,6 +1083,11 @@
                             <span id="det_informant_name">-</span>
                             <span class="badge bg-secondary-subtle text-secondary border ms-1" id="det_status">-</span>
                         </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="text-muted small">Status Sampel Responden:</div>
+                        <div id="det_sample_status"></div>
+                        <div id="det_inactive_info" class="small text-danger mt-1" style="display: none;"></div>
                     </div>
                     <div class="col-sm-6">
                         <div class="text-muted small">Instansi / Lembaga:</div>
@@ -1105,6 +1279,34 @@
         }
     }
 
+    function toggleCreateInactiveReason(val) {
+        const grp = document.getElementById('admin_create_inactive_reason_group');
+        if (grp) {
+            grp.style.display = val === '0' ? 'block' : 'none';
+        }
+    }
+
+    function toggleEditInactiveReason(val) {
+        const grpReason = document.getElementById('edit_resp_inactive_reason_group');
+        const grpNotes = document.getElementById('edit_resp_inactive_notes_group');
+        const isInactive = val === '0';
+        if (grpReason) grpReason.style.display = isInactive ? 'block' : 'none';
+        if (grpNotes) grpNotes.style.display = isInactive ? 'block' : 'none';
+    }
+
+    function openDeactivateRespondentModal(resp) {
+        const form = document.getElementById('deactivateRespondentForm');
+        if (form) {
+            form.action = '/admin/respondents/' + resp.id + '/deactivate';
+        }
+        const nameEl = document.getElementById('deact_resp_name');
+        if (nameEl) {
+            nameEl.innerText = resp.family_head_name || resp.name || '';
+        }
+        const modal = new bootstrap.Modal(document.getElementById('deactivateRespondentModal'));
+        modal.show();
+    }
+
     function openEditRespondentModal(resp) {
         document.getElementById('editRespondentForm').action = '/admin/respondents/' + resp.id;
         document.getElementById('edit_resp_name').value = resp.family_head_name || resp.name || '';
@@ -1121,11 +1323,26 @@
         document.getElementById('edit_resp_purpose').value = resp.purpose || '';
         document.getElementById('edit_resp_date').value = resp.input_date ? resp.input_date.substring(0, 10) : '';
 
+        const isActiveVal = (resp.is_active === true || resp.is_active === 1 || resp.is_active === '1') ? '1' : '0';
+        const isActiveEl = document.getElementById('edit_resp_is_active');
+        if (isActiveEl) {
+            isActiveEl.value = isActiveVal;
+        }
+        const reasonEl = document.getElementById('edit_resp_inactive_reason');
+        if (reasonEl) {
+            reasonEl.value = resp.inactive_reason || 'Menolak';
+        }
+        const notesEl = document.getElementById('edit_resp_inactive_notes');
+        if (notesEl) {
+            notesEl.value = resp.inactive_notes || '';
+        }
+        toggleEditInactiveReason(isActiveVal);
+
         const modal = new bootstrap.Modal(document.getElementById('editRespondentModal'));
         modal.show();
     }
 
-    // Filter agenda dropdown in import modal by chosen assignment
+    // Filter agenda dropdown in import modal & filter bar by chosen assignment
     function filterImportAgendas(assignmentId, scheduleSelectId = 'import_resp_schedule') {
         const scheduleSelect = document.getElementById(scheduleSelectId);
         if (!scheduleSelect) return;
@@ -1133,12 +1350,16 @@
         options.forEach(opt => {
             if (!opt.value) return;
             const optAssignment = opt.getAttribute('data-assignment');
-            if (!assignmentId || !optAssignment || optAssignment === assignmentId) {
-                opt.style.display = '';
-            } else {
-                opt.style.display = 'none';
-            }
+            const isMatch = !assignmentId || (optAssignment && String(optAssignment) === String(assignmentId));
+            opt.style.display = isMatch ? '' : 'none';
+            opt.hidden = !isMatch;
+            opt.disabled = !isMatch;
         });
+
+        const selectedOpt = scheduleSelect.options[scheduleSelect.selectedIndex];
+        if (selectedOpt && selectedOpt.value && selectedOpt.hidden) {
+            scheduleSelect.value = '';
+        }
     }
 
     // Auto sync on page load for filter
@@ -1146,6 +1367,7 @@
         const filterAssignment = document.getElementById('filter_resp_assignment');
         if (filterAssignment && filterAssignment.value) {
             syncRespondentOfficerDropdown('filter_resp_assignment', 'filter_resp_officer', null, @json(request('officer_id')));
+            filterImportAgendas(filterAssignment.value, 'filter_resp_schedule');
         }
     });
 
@@ -1153,6 +1375,24 @@
         document.getElementById('det_name').innerText = resp.family_head_name || resp.name || '-';
         document.getElementById('det_informant_name').innerText = resp.informant_name || resp.name || '-';
         document.getElementById('det_status').innerText = resp.respondent_status || 'Kepala Keluarga (KRT)';
+
+        const sampleStatusEl = document.getElementById('det_sample_status');
+        const inactiveInfoEl = document.getElementById('det_inactive_info');
+        const isActive = resp.is_active === true || resp.is_active === 1 || resp.is_active === '1';
+
+        if (sampleStatusEl) {
+            if (isActive) {
+                sampleStatusEl.innerHTML = '<span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1"><i class="bi bi-check-circle-fill me-1"></i> Sampel Aktif</span>';
+                if (inactiveInfoEl) inactiveInfoEl.style.display = 'none';
+            } else {
+                sampleStatusEl.innerHTML = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1"><i class="bi bi-x-circle-fill me-1"></i> Nonaktif (' + (resp.inactive_reason || 'Menolak') + ')</span>';
+                if (inactiveInfoEl) {
+                    inactiveInfoEl.style.display = 'block';
+                    inactiveInfoEl.innerHTML = '<i class="bi bi-info-circle me-1"></i> <strong>Catatan Nonaktif:</strong> ' + (resp.inactive_notes || 'Responden menolak dicacah / digantikan sampel lain.');
+                }
+            }
+        }
+
         document.getElementById('det_agency').innerText = resp.agency || '-';
         document.getElementById('det_phone').innerText = resp.phone || '-';
         document.getElementById('det_date').innerText = resp.input_date ? resp.input_date.substring(0, 10) : '-';

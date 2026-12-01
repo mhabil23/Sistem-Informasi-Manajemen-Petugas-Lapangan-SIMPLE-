@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('title', 'Progres Pengolahan Dokumen')
-@section('page_title', 'Progres Pengolahan Dokumen &amp; Verifikasi Laporan Petugas')
+@section('page_title', 'Progres Pengolahan Dokumen & Verifikasi Laporan Petugas')
 
 @section('breadcrumb')
     <li class="breadcrumb-item"><a href="{{ route('admin.dashboard') }}" class="text-decoration-none">Admin</a></li>
@@ -249,7 +249,52 @@
 <!-- Bento Search & Filter Card -->
 <div class="bento-card-clean p-3 mb-3">
     <form method="GET" action="{{ route('admin.reports.index') }}" class="row g-2 align-items-center">
-        <div class="col-lg-3 col-md-3">
+        <!-- 1. Pilih Kegiatan -->
+        <div class="col-xl col-lg-3 col-md-6">
+            <select name="assignment_id" id="filter_rep_assignment" class="form-select" onchange="filterReportAgendas(this.value)">
+                <option value="">-- Pilih Kegiatan --</option>
+                @foreach($assignments as $assignment)
+                    <option value="{{ $assignment->id }}" {{ request('assignment_id') == $assignment->id ? 'selected' : '' }}>{{ $assignment->title }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <!-- 2. Pilih Agenda -->
+        <div class="col-xl col-lg-3 col-md-6">
+            <select name="schedule_id" id="filter_rep_schedule" class="form-select">
+                <option value="">-- Pilih Agenda --</option>
+                @foreach(($agendas ?? collect()) as $ag)
+                    <option value="{{ $ag->id }}" data-assignment="{{ $ag->assignment_id }}" {{ request('schedule_id') == $ag->id ? 'selected' : '' }}>
+                        {{ $ag->title }}@if($ag->start_time) ({{ \Carbon\Carbon::parse($ag->start_time)->format('d M Y') }})@endif
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        <!-- 3. Pilih Status -->
+        <div class="col-xl col-lg-2 col-md-4">
+            <select name="status" class="form-select">
+                <option value="all">-- Pilih Status --</option>
+                <option value="submitted" {{ request('status') == 'submitted' ? 'selected' : '' }}>Diajukan (Menunggu)</option>
+                <option value="reviewing" {{ request('status') == 'reviewing' ? 'selected' : '' }}>Dalam Pemeriksaan</option>
+                <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Revisi</option>
+                <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui</option>
+                <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
+            </select>
+        </div>
+
+        <!-- 4. Pilih Petugas -->
+        <div class="col-xl col-lg-2 col-md-4">
+            <select name="officer_id" class="form-select">
+                <option value="">-- Pilih Petugas --</option>
+                @foreach($officers as $officer)
+                    <option value="{{ $officer->id }}" {{ request('officer_id') == $officer->id ? 'selected' : '' }}>{{ $officer->name }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <!-- 5. Kolom Search (Di Akhir) -->
+        <div class="col-xl-3 col-lg-4 col-md-8">
             <div class="input-group">
                 <span class="input-group-text bg-white border-end-0 text-muted">
                     <i class="bi bi-search"></i>
@@ -262,41 +307,13 @@
             </div>
         </div>
 
-        <div class="col-lg-2 col-md-2">
-            <select name="status" class="form-select">
-                <option value="all">-- Pilih Status --</option>
-                <option value="submitted" {{ request('status') == 'submitted' ? 'selected' : '' }}>Diajukan (Menunggu)</option>
-                <option value="reviewing" {{ request('status') == 'reviewing' ? 'selected' : '' }}>Dalam Pemeriksaan</option>
-                <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Revisi</option>
-                <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui</option>
-                <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
-            </select>
-        </div>
-
-        <div class="col-lg-3 col-md-3">
-            <select name="officer_id" class="form-select">
-                <option value="">-- Pilih Petugas --</option>
-                @foreach($officers as $officer)
-                    <option value="{{ $officer->id }}" {{ request('officer_id') == $officer->id ? 'selected' : '' }}>{{ $officer->name }}</option>
-                @endforeach
-            </select>
-        </div>
-
-        <div class="col-lg-2 col-md-2">
-            <select name="assignment_id" class="form-select">
-                <option value="">-- Pilih Kegiatan --</option>
-                @foreach($assignments as $assignment)
-                    <option value="{{ $assignment->id }}" {{ request('assignment_id') == $assignment->id ? 'selected' : '' }}>{{ $assignment->title }}</option>
-                @endforeach
-            </select>
-        </div>
-
-        <div class="col-lg-2 col-md-2 d-flex gap-2">
-            <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2 shadow-sm">
-                <i class="bi bi-funnel-fill"></i> Filter
+        <!-- Tombol Filter & Reset -->
+        <div class="col-xl-auto col-lg-2 col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2 px-3.5 shadow-sm" title="Terapkan Filter">
+                <i class="bi bi-funnel-fill"></i>
             </button>
-            @if(request()->hasAny(['search', 'status', 'officer_id', 'assignment_id']))
-                <a href="{{ route('admin.reports.index') }}" class="btn btn-outline-orange px-3 d-flex align-items-center justify-content-center" title="Reset Filter">
+            @if(request()->hasAny(['search', 'status', 'officer_id', 'assignment_id', 'schedule_id']))
+                <a href="{{ route('admin.reports.index') }}" class="btn btn-outline-secondary rounded-pill px-3 d-flex align-items-center justify-content-center" title="Reset Filter">
                     <i class="bi bi-arrow-clockwise"></i>
                 </a>
             @endif
@@ -424,13 +441,25 @@
                             @endif
                         </td>
                         <td class="text-center">
-                            @if($rep->attachments->isNotEmpty())
-                                <span class="badge bg-light text-dark border rounded-pill px-1.5 py-0.5" style="font-size: 0.68rem;">
-                                    <i class="bi bi-paperclip text-primary me-0.5"></i> {{ $rep->attachments->count() }} Berkas
-                                </span>
-                            @else
-                                <span class="text-muted small">-</span>
-                            @endif
+                            <div class="d-flex flex-column align-items-center gap-1">
+                                @if($rep->attachments->isNotEmpty())
+                                    <span class="badge bg-light text-dark border rounded-pill px-1.5 py-0.5" style="font-size: 0.68rem;">
+                                        <i class="bi bi-paperclip text-primary me-0.5"></i> {{ $rep->attachments->count() }} Foto
+                                    </span>
+                                @endif
+                                @if($rep->expense_receipt_path)
+                                    <a href="/media/{{ ltrim($rep->expense_receipt_path, '/') }}" target="_blank" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-1.5 py-0.5 text-decoration-none" style="font-size: 0.66rem;" title="Lihat Bukti Nota / Kuitansi">
+                                        <i class="bi bi-receipt me-0.5"></i> Nota
+                                    </a>
+                                @elseif($rep->hasMissingRequiredReceipt())
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-1.5 py-0.5" style="font-size: 0.64rem;" title="Pengeluaran > Rp 170.000 wajib melampirkan nota">
+                                        <i class="bi bi-exclamation-triangle me-0.5"></i> Wajib Nota
+                                    </span>
+                                @endif
+                                @if($rep->attachments->isEmpty() && !$rep->expense_receipt_path && !$rep->hasMissingRequiredReceipt())
+                                    <span class="text-muted small">-</span>
+                                @endif
+                            </div>
                         </td>
                         <td class="text-center">
                             <span class="badge {{ $rep->status_badge }} rounded-pill px-2 py-0.5" style="font-size: 0.68rem;">
@@ -707,6 +736,23 @@
             </div>
             <div class="modal-body p-4 bg-light">
                 @include('reports._document_preview_body')
+                <div id="adm_view_receipt_box" class="card mt-3 border border-success d-none">
+                    <div class="card-header bg-success-subtle text-success-emphasis py-2 px-3 fw-bold small d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-receipt me-1"></i> BUKTI NOTA / KUITANSI PENGELUARAN PETUGAS</span>
+                        <a id="adm_view_receipt_link" href="#" target="_blank" class="btn btn-xs btn-success text-white py-0.5 px-2.5" style="font-size: 0.72rem;">
+                            <i class="bi bi-box-arrow-up-right me-1"></i> Buka Penuh
+                        </a>
+                    </div>
+                    <div class="card-body p-3 bg-white text-center">
+                        <a id="adm_view_receipt_anchor" href="#" target="_blank">
+                            <img id="adm_view_receipt_img" src="" alt="Bukti Nota" class="img-fluid rounded shadow-sm d-none" style="max-height: 280px; object-fit: contain;">
+                        </a>
+                        <div id="adm_view_receipt_pdf" class="py-2 d-none">
+                            <i class="bi bi-file-earmark-pdf-fill text-danger fs-2 d-block mb-1"></i>
+                            <span class="small text-muted">Berkas PDF Bukti Nota terlampir. Klik <strong>Buka Penuh</strong> untuk melihat.</span>
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex flex-wrap justify-content-between gap-2">
                 <div class="d-flex gap-2">
@@ -860,63 +906,8 @@
                         </div>
                     </div>
 
-                    <!-- Daftar Pengeluaran Riil -->
-                    <div class="card mb-3 border border-success">
-                        <div class="card-header bg-success-subtle text-success-emphasis py-2 px-3 fw-bold small d-flex justify-content-between align-items-center">
-                            <span><i class="bi bi-receipt me-1"></i> DAFTAR PENGELUARAN RIIL</span>
-                            <button type="button" class="btn btn-xs btn-success py-0.5 px-2" style="font-size: 0.72rem;" onclick="addExpenseRow('adm_edit_expense_list', 'adm_edit_expense_total', 'adm_edit_expense_terbilang')">
-                                <i class="bi bi-plus-lg me-1"></i> Tambah Baris Biaya
-                            </button>
-                        </div>
-                        <div class="card-body p-3">
-                            <div class="table-responsive mb-2">
-                                <table class="table table-bordered table-sm align-middle mb-0">
-                                    <thead class="table-light text-center small">
-                                        <tr>
-                                            <th style="width: 50px;">No</th>
-                                            <th>Perincian Biaya</th>
-                                            <th style="width: 180px;">Jumlah (Rp)</th>
-                                            <th style="width: 45px;"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="adm_edit_expense_list"></tbody>
-                                    <tfoot>
-                                        <tr class="table-light">
-                                            <th colspan="2" class="text-center small">
-                                                JUMLAH (<span id="adm_edit_expense_terbilang" class="fst-italic fw-semibold text-success">Nol Rupiah</span>)
-                                            </th>
-                                            <th class="text-end font-monospace text-dark" id="adm_edit_expense_total">Rp. 0,-</th>
-                                            <th></th>
-                                        </tr>
-                                    </tfoot>
-                                </table>
-                            </div>
-                            <div class="mb-2 p-2 rounded-2 bg-light border border-primary-subtle shadow-sm mt-2">
-                                <label class="form-label small fw-bold text-primary mb-1 d-flex align-items-center justify-content-between">
-                                    <span><i class="bi bi-person-check-fill me-1"></i> PILIH PEGAWAI PPK (PENANDATANGAN)</span>
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill fw-normal" style="font-size: 0.65rem;">Otomatis Nama &amp; NIP</span>
-                                </label>
-                                <select id="adm_edit_ppk_select" class="form-select form-select-sm" onchange="onAdminReportPpkSelected(this)">
-                                    <option value="">-- Pilih Pegawai BPS atau Ketik Manual --</option>
-                                    @foreach((\App\Models\User::getPegawaiSigners()) as $p)
-                                        <option value="{{ $p['name'] }}" data-name="{{ $p['name'] }}" data-nip="{{ $p['nip'] }}">
-                                            {{ $p['name'] }} {{ $p['nip'] ? '('.$p['nip'].')' : '' }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div class="row g-2 mt-1">
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold text-secondary mb-1">Pejabat Pembuat Komitmen (Menyetujui)</label>
-                                    <input type="text" id="adm_edit_ppk_name" name="ppk_name" class="form-control form-control-sm">
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold text-secondary mb-1">NIP Pejabat Pembuat Komitmen</label>
-                                    <input type="text" id="adm_edit_ppk_nip" name="ppk_nip" class="form-control form-control-sm font-monospace">
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <!-- Daftar Pengeluaran Riil & Bukti Nota -->
+                    @include('reports._expense_fields', ['prefix' => 'adm_edit', 'showPpk' => true])
 
                     <!-- Penandatanganan & Opsional -->
                     <div class="card mb-3 border">
@@ -1212,7 +1203,46 @@
                 col.appendChild(card);
                 container.appendChild(col);
             });
-        } else {
+        }
+
+        if (rep.expense_receipt_path) {
+            const col = document.createElement('div');
+            col.className = 'col-6 col-md-4';
+            const card = document.createElement('div');
+            card.className = 'card h-100 border border-success text-center p-2';
+            const mediaUrl = '/media/' + String(rep.expense_receipt_path || '').replace(/^\/+/, '');
+            const isPdf = /\.pdf(\?|$)/i.test(String(rep.expense_receipt_path));
+            if (!isPdf) {
+                const a = document.createElement('a');
+                a.href = mediaUrl;
+                a.target = '_blank';
+                const img = document.createElement('img');
+                img.src = mediaUrl;
+                img.alt = 'Bukti Nota Pengeluaran';
+                img.className = 'img-fluid rounded mb-2';
+                img.style.maxHeight = '110px';
+                img.style.objectFit = 'cover';
+                a.appendChild(img);
+                card.appendChild(a);
+            } else {
+                const pdfIcon = document.createElement('div');
+                pdfIcon.className = 'py-3';
+                pdfIcon.innerHTML = '<i class="bi bi-file-earmark-pdf fs-1 text-danger"></i>';
+                card.appendChild(pdfIcon);
+            }
+            const nameEl = document.createElement('div');
+            nameEl.className = 'small fw-bold text-success';
+            nameEl.innerHTML = '<i class="bi bi-receipt me-1"></i> Bukti Nota Pengeluaran';
+            card.appendChild(nameEl);
+            const openBtn = document.createElement('a');
+            openBtn.href = mediaUrl;
+            openBtn.target = '_blank';
+            openBtn.className = 'btn btn-sm btn-link text-decoration-none mt-1';
+            openBtn.innerHTML = '<i class="bi bi-box-arrow-up-right me-1"></i> Buka Nota';
+            card.appendChild(openBtn);
+            col.appendChild(card);
+            container.appendChild(col);
+        } else if (!rep.attachments || rep.attachments.length === 0) {
             container.innerHTML = '<div class="col-12 text-muted small fst-italic">Tidak ada berkas / foto dokumentasi yang dilampirkan.</div>';
         }
 
@@ -1229,6 +1259,34 @@
     function openViewReportModal(rep) {
         currentInspectedReport = rep;
         populateReportDocumentPreview(rep, ADMIN_BASIS_DEFAULTS);
+
+        const viewRecBox = document.getElementById('adm_view_receipt_box');
+        const viewRecLink = document.getElementById('adm_view_receipt_link');
+        const viewRecAnchor = document.getElementById('adm_view_receipt_anchor');
+        const viewRecImg = document.getElementById('adm_view_receipt_img');
+        const viewRecPdf = document.getElementById('adm_view_receipt_pdf');
+        if (viewRecBox) {
+            if (rep.expense_receipt_path) {
+                const url = storageMediaUrl(rep.expense_receipt_path);
+                const isPdf = /\.pdf(\?|$)/i.test(String(rep.expense_receipt_path));
+                viewRecBox.classList.remove('d-none');
+                if (viewRecLink) viewRecLink.href = url;
+                if (viewRecAnchor) viewRecAnchor.href = url;
+                if (viewRecImg && viewRecPdf) {
+                    if (isPdf) {
+                        viewRecImg.classList.add('d-none');
+                        viewRecImg.src = '';
+                        viewRecPdf.classList.remove('d-none');
+                    } else {
+                        viewRecImg.src = url;
+                        viewRecImg.classList.remove('d-none');
+                        viewRecPdf.classList.add('d-none');
+                    }
+                }
+            } else {
+                viewRecBox.classList.add('d-none');
+            }
+        }
 
         document.getElementById('adm_view_preview_link').href = '/admin/reports/' + rep.id + '/preview';
         document.getElementById('adm_view_download_link').href = '/admin/reports/' + rep.id + '/download';
@@ -1304,16 +1362,9 @@
         document.getElementById('adm_edit_solutions').value = rep.solutions || '';
         document.getElementById('adm_edit_recommendations').value = rep.recommendations || '-';
 
-        const tbody = document.getElementById('adm_edit_expense_list');
-        tbody.innerHTML = '';
-        const items = (Array.isArray(rep.resolved_expense_items) && rep.resolved_expense_items.length)
-            ? rep.resolved_expense_items
-            : (Array.isArray(rep.expense_items) && rep.expense_items.length
-                ? rep.expense_items
-                : [{ description: buildDefaultExpenseDesc(actLoc), amount: 50000 }]);
-        items.forEach(item => {
-            addExpenseRow('adm_edit_expense_list', 'adm_edit_expense_total', 'adm_edit_expense_terbilang', item.description || '', Number(item.amount || 0));
-        });
+        if (typeof populateExpenseFields === 'function') {
+            populateExpenseFields('adm_edit', rep, actLoc);
+        }
 
         document.getElementById('adm_edit_ppk_name').value = rep.ppk_name || 'Hidayatullah, SE';
         document.getElementById('adm_edit_ppk_nip').value = rep.ppk_nip || '198510292011011009';
@@ -1349,6 +1400,32 @@
         const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('adminEditReportModal'));
         modal.show();
     }
+
+    function filterReportAgendas(assignmentId) {
+        const scheduleSelect = document.getElementById('filter_rep_schedule');
+        if (!scheduleSelect) return;
+        const options = scheduleSelect.querySelectorAll('option');
+        options.forEach(opt => {
+            if (!opt.value) return;
+            const optAssignment = opt.getAttribute('data-assignment');
+            const isMatch = !assignmentId || (optAssignment && String(optAssignment) === String(assignmentId));
+            opt.style.display = isMatch ? '' : 'none';
+            opt.hidden = !isMatch;
+            opt.disabled = !isMatch;
+        });
+
+        const selectedOpt = scheduleSelect.options[scheduleSelect.selectedIndex];
+        if (selectedOpt && selectedOpt.value && selectedOpt.hidden) {
+            scheduleSelect.value = '';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const filterAssignment = document.getElementById('filter_rep_assignment');
+        if (filterAssignment && filterAssignment.value) {
+            filterReportAgendas(filterAssignment.value);
+        }
+    });
 
     @if(isset($autoOpenReport) && $autoOpenReport)
         document.addEventListener('DOMContentLoaded', function() {

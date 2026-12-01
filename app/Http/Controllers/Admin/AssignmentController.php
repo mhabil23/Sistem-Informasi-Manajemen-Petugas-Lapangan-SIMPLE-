@@ -95,6 +95,8 @@ class AssignmentController extends Controller
         // Get list of officers for quick assignment modals
         $officers = User::fieldStaff()->where('status', 'active')->orderBy('name')->get();
         $basisDefaults = OfficerReport::getMasterBasisSettings();
+        $surveyRoleOptions = AssignmentOfficer::SURVEY_ROLE_OPTIONS;
+        $allRoleOptions = AssignmentOfficer::ALL_ROLE_OPTIONS;
 
         return view('admin.assignments.index', compact(
             'assignments',
@@ -107,7 +109,9 @@ class AssignmentController extends Controller
             'totalPeriodActive',
             'totalVisibleToOfficers',
             'officers',
-            'basisDefaults'
+            'basisDefaults',
+            'surveyRoleOptions',
+            'allRoleOptions'
         ));
     }
 
@@ -118,18 +122,28 @@ class AssignmentController extends Controller
     {
         $validated = $this->validateAssignmentRequest($request, true);
         $basis = $this->buildAssignmentBasisPayload($validated);
+        if ($request->input('team_structure') === 'two_tier') {
+            $surveyRoles = [AssignmentOfficer::ROLE_PPL, AssignmentOfficer::ROLE_PML];
+        } elseif ($request->input('team_structure') === 'three_tier') {
+            $surveyRoles = [AssignmentOfficer::ROLE_PPL, AssignmentOfficer::ROLE_PML, AssignmentOfficer::ROLE_PENGAWAS_KABUPATEN];
+        } else {
+            $surveyRoles = !empty($validated['activity_roles'])
+                ? AssignmentOfficer::normalizeRoles($validated['activity_roles'])
+                : array_keys(AssignmentOfficer::SURVEY_ROLE_OPTIONS);
+        }
 
         $assignment = Assignment::create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
-            'location' => $validated['location'],
+            'location' => !empty($validated['location']) ? $validated['location'] : 'Kabupaten Kolaka Utara',
             'basis_dipa' => $basis['basis_dipa'],
             'st_number' => $basis['st_number'],
             'st_date' => $basis['st_date'],
             'basis_st' => $basis['basis_st'],
             'target_respondents' => $validated['target_respondents'] ?? 0,
+            'activity_roles' => $surveyRoles,
             'status' => $validated['status'],
             'is_enabled_by_admin' => $request->boolean('is_enabled_by_admin', false),
             'created_by' => Auth::id(),
@@ -137,13 +151,45 @@ class AssignmentController extends Controller
 
         // Attach initial officers if selected
         if (!empty($validated['officer_ids'])) {
+            $selectedUsers = User::whereIn('id', $validated['officer_ids'])->get()->keyBy('id');
+            $defaultOfficerRoles = !empty($validated['default_officer_roles'])
+                ? AssignmentOfficer::normalizeRoles($validated['default_officer_roles'])
+                : null;
+
             foreach ($validated['officer_ids'] as $officerId) {
-                AssignmentOfficer::create([
-                    'assignment_id' => $assignment->id,
-                    'user_id' => $officerId,
-                    'specific_task' => 'Pelaksana pendataan dan verifikasi lapangan.',
-                    'status' => 'pending',
-                ]);
+                $selectedUser = $selectedUsers->get($officerId);
+                $memberRoles = $defaultOfficerRoles ?? AssignmentOfficer::resolveRolesForRow(
+                    null,
+                    null,
+                    null,
+                    $selectedUser?->role,
+                    $selectedUser?->position
+                );
+
+                $memberType = AssignmentOfficer::resolveMemberType(
+                    null,
+                    null,
+                    $memberRoles,
+                    $selectedUser?->role,
+                    $selectedUser?->position,
+                    $selectedUser?->nik
+                );
+
+                AssignmentOfficer::firstOrCreate(
+                    [
+                        'assignment_id' => $assignment->id,
+                        'user_id' => $officerId,
+                    ],
+                    [
+                        'member_type' => $memberType,
+                        'origin_location' => $selectedUser?->district ?: ($selectedUser?->role === 'pegawai' ? 'BPS Kolaka Utara' : 'Kolaka Utara'),
+                        'destination_location' => $assignment->location ?: 'Kabupaten Kolaka Utara',
+                        'specific_task' => 'Pelaksana pendataan dan verifikasi lapangan.',
+                        'activity_roles' => $memberRoles,
+                        'activity_role' => implode(', ', $memberRoles),
+                        'status' => 'pending',
+                    ]
+                );
             }
         }
 
@@ -210,7 +256,41 @@ class AssignmentController extends Controller
             ->orderBy('name')
             ->get();
 
-        return view('admin.assignments.show', compact('assignment', 'availableOfficers'));
+        $surveyRoles = $assignment->configured_roles;
+        $allRoleOptions = AssignmentOfficer::ALL_ROLE_OPTIONS;
+
+        $activeOfficersCount = $assignment->assignmentOfficers->where('is_active', true)->count();
+        $inactiveOfficersCount = $assignment->assignmentOfficers->where('is_active', false)->count();
+
+        $memberTypeCounts = [
+            AssignmentOfficer::TYPE_ORGANIK => $assignment->assignmentOfficers
+                ->filter(fn($ao) => ($ao->is_active ?? true) && $ao->resolved_member_type === AssignmentOfficer::TYPE_ORGANIK)
+                ->count(),
+            AssignmentOfficer::TYPE_MITRA => $assignment->assignmentOfficers
+                ->filter(fn($ao) => ($ao->is_active ?? true) && $ao->resolved_member_type === AssignmentOfficer::TYPE_MITRA)
+                ->count(),
+        ];
+
+        $roleCounts = [];
+        foreach (array_keys($allRoleOptions) as $roleKey) {
+            $count = $assignment->assignmentOfficers
+                ->filter(fn($ao) => ($ao->is_active ?? true) && $ao->hasRole($roleKey))
+                ->count();
+            if ($count > 0 || in_array($roleKey, $surveyRoles, true)) {
+                $roleCounts[$roleKey] = $count;
+            }
+        }
+
+        return view('admin.assignments.show', compact(
+            'assignment',
+            'availableOfficers',
+            'surveyRoles',
+            'allRoleOptions',
+            'roleCounts',
+            'memberTypeCounts',
+            'activeOfficersCount',
+            'inactiveOfficersCount'
+        ));
     }
 
     /**
@@ -220,18 +300,28 @@ class AssignmentController extends Controller
     {
         $validated = $this->validateAssignmentRequest($request, false);
         $basis = $this->buildAssignmentBasisPayload($validated);
+        if ($request->input('team_structure') === 'two_tier') {
+            $surveyRoles = [AssignmentOfficer::ROLE_PPL, AssignmentOfficer::ROLE_PML];
+        } elseif ($request->input('team_structure') === 'three_tier') {
+            $surveyRoles = [AssignmentOfficer::ROLE_PPL, AssignmentOfficer::ROLE_PML, AssignmentOfficer::ROLE_PENGAWAS_KABUPATEN];
+        } else {
+            $surveyRoles = !empty($validated['activity_roles'])
+                ? AssignmentOfficer::normalizeRoles($validated['activity_roles'])
+                : $assignment->configured_roles;
+        }
 
         $assignment->update([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
-            'location' => $validated['location'],
+            'location' => !empty($validated['location']) ? $validated['location'] : ($assignment->location ?: 'Kabupaten Kolaka Utara'),
             'basis_dipa' => $basis['basis_dipa'],
             'st_number' => $basis['st_number'],
             'st_date' => $basis['st_date'],
             'basis_st' => $basis['basis_st'],
             'target_respondents' => $validated['target_respondents'] ?? 0,
+            'activity_roles' => $surveyRoles,
             'status' => $validated['status'],
             'is_enabled_by_admin' => $request->has('is_enabled_by_admin')
                 ? $request->boolean('is_enabled_by_admin')
@@ -294,6 +384,8 @@ class AssignmentController extends Controller
             'officer_ids' => ['nullable', 'array'],
             'officer_ids.*' => ['integer', 'exists:users,id'],
             'specific_task' => ['nullable', 'string', 'max:500'],
+            'activity_roles' => ['nullable', 'array', 'min:1'],
+            'activity_roles.*' => ['string', Rule::in(array_keys(AssignmentOfficer::ALL_ROLE_OPTIONS))],
         ], [
             'assignment_ids.required' => 'Pilih minimal satu kegiatan untuk melakukan aksi massal.',
             'assignment_ids.min' => 'Pilih minimal satu kegiatan untuk melakukan aksi massal.',
@@ -405,6 +497,10 @@ class AssignmentController extends Controller
                 $officerIds = array_unique(array_filter($officerIds));
 
                 $task = !empty($validated['specific_task']) ? $validated['specific_task'] : 'Pencacahan Lapangan';
+                $explicitRoles = !empty($validated['activity_roles'])
+                    ? AssignmentOfficer::normalizeRoles($validated['activity_roles'])
+                    : null;
+                $bulkUsers = User::whereIn('id', $officerIds)->get()->keyBy('id');
                 $assignedCount = 0;
 
                 foreach ($assignments as $assignment) {
@@ -414,18 +510,31 @@ class AssignmentController extends Controller
                             ->exists();
 
                         if (!$exists) {
-                            $activityRole = 'PCL';
-                            if (stripos($task, 'pml') !== false || stripos($task, 'pengawas') !== false) {
-                                $activityRole = 'PML';
-                            } elseif (stripos($task, 'psms') !== false || stripos($task, 'koseka') !== false) {
-                                $activityRole = 'PSMS';
-                            }
+                            $memberUser = $bulkUsers->get($officerId);
+                            $resolvedRoles = $explicitRoles ?? AssignmentOfficer::resolveRolesForRow(
+                                null,
+                                null,
+                                $task,
+                                $memberUser?->role,
+                                $memberUser?->position
+                            );
+
+                            $memberType = AssignmentOfficer::resolveMemberType(
+                                $validated['member_type'] ?? null,
+                                $task,
+                                $resolvedRoles,
+                                $memberUser?->role,
+                                $memberUser?->position,
+                                $memberUser?->nik
+                            );
 
                             $record = AssignmentOfficer::create([
                                 'assignment_id' => $assignment->id,
                                 'user_id' => $officerId,
+                                'member_type' => $memberType,
                                 'specific_task' => $task,
-                                'activity_role' => $activityRole,
+                                'activity_role' => implode(', ', $resolvedRoles),
+                                'activity_roles' => $resolvedRoles,
                                 'status' => 'pending',
                             ]);
 
@@ -461,85 +570,230 @@ class AssignmentController extends Controller
     }
 
     /**
-     * Assign a new officer with a specific task.
+     * Assign one or multiple officers with a specific task.
      */
     public function assignOfficer(Request $request, Assignment $assignment)
     {
+        $hasUserIdsArray = $request->has('user_ids') && is_array($request->input('user_ids'));
+
         $validated = $request->validate([
-            'user_id' => [
-                'required',
-                'exists:users,id',
-                Rule::unique('assignment_officers', 'user_id')->where('assignment_id', $assignment->id),
-            ],
-            'specific_task' => ['required', 'string', 'max:500'],
+            'user_id' => $hasUserIdsArray
+                ? ['nullable', 'exists:users,id']
+                : [
+                    'required',
+                    'exists:users,id',
+                    Rule::unique('assignment_officers', 'user_id')->where('assignment_id', $assignment->id),
+                ],
+            'user_ids' => $hasUserIdsArray
+                ? ['required', 'array', 'min:1']
+                : ['nullable', 'array'],
+            'user_ids.*' => ['integer', 'exists:users,id'],
+            'member_type' => ['nullable', Rule::in(AssignmentOfficer::MEMBER_TYPES)],
+            'origin_location' => ['nullable', 'string', 'max:255'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
+            'specific_task' => ['nullable', 'string', 'max:500'],
+            'activity_roles' => ['nullable', 'array', 'min:1'],
+            'activity_roles.*' => ['string', Rule::in(array_keys(AssignmentOfficer::ALL_ROLE_OPTIONS))],
+            'activity_role' => ['nullable', 'string', 'max:120'],
             'progress_notes' => ['nullable', 'string', 'max:500'],
         ], [
             'user_id.required' => 'Petugas wajib dipilih.',
             'user_id.unique' => 'Petugas ini sudah ditugaskan pada kegiatan ini.',
-            'specific_task.required' => 'Deskripsi tugas spesifik wajib diisi.',
+            'user_ids.required' => 'Pilih minimal satu petugas atau pegawai.',
+            'user_ids.min' => 'Pilih minimal satu petugas atau pegawai.',
+            'activity_roles.min' => 'Pilih minimal satu tugas spesifik petugas pada kegiatan ini.',
         ]);
 
-        $task = $validated['specific_task'];
-        $activityRole = $request->input('activity_role');
-        if (empty($activityRole)) {
-            if (stripos($task, 'pml') !== false || stripos($task, 'pengawas') !== false) {
-                $activityRole = 'PML';
-            } elseif (stripos($task, 'psms') !== false || stripos($task, 'koseka') !== false) {
-                $activityRole = 'PSMS';
-            } else {
-                $activityRole = 'PCL';
+        $targetIds = collect($validated['user_ids'] ?? [])
+            ->when(!empty($validated['user_id']), fn($c) => $c->push((int) $validated['user_id']))
+            ->map(fn($id) => (int) $id)
+            ->filter(fn($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        if ($targetIds->isEmpty()) {
+            return back()->withErrors(['user_ids' => 'Pilih minimal satu petugas atau pegawai.'])->withInput();
+        }
+
+        $alreadyAssignedIds = AssignmentOfficer::where('assignment_id', $assignment->id)
+            ->whereIn('user_id', $targetIds)
+            ->pluck('user_id')
+            ->all();
+
+        $newIds = $targetIds->reject(fn($id) => in_array($id, $alreadyAssignedIds, true))->values();
+        if ($newIds->isEmpty()) {
+            return back()->with('error', 'Semua petugas yang dipilih sudah ditugaskan pada kegiatan ini.');
+        }
+
+        $usersById = User::whereIn('id', $newIds)->get()->keyBy('id');
+        $specificTaskInput = trim((string) ($validated['specific_task'] ?? ''));
+        $isSingleAssign = $newIds->count() === 1;
+        $createdRecords = [];
+
+        foreach ($newIds as $officerId) {
+            $user = $usersById->get($officerId);
+            if (!$user) {
+                continue;
+            }
+
+            $roles = AssignmentOfficer::resolveRolesForRow(
+                $validated['activity_roles'] ?? null,
+                $validated['activity_role'] ?? null,
+                $specificTaskInput,
+                $user->role,
+                $user->position
+            );
+
+            $specificTask = $specificTaskInput !== '' ? $specificTaskInput : implode(', ', $roles);
+
+            $memberType = AssignmentOfficer::resolveMemberType(
+                $isSingleAssign ? ($validated['member_type'] ?? null) : null,
+                $specificTask,
+                $roles,
+                $user->role,
+                $user->position,
+                $user->nik
+            );
+
+            $originLoc = ($isSingleAssign && !empty($validated['origin_location']))
+                ? $validated['origin_location']
+                : ($user->district ?: ($user->role === 'pegawai' ? 'BPS Kolaka Utara' : 'Kolaka Utara'));
+            $destinationLoc = ($isSingleAssign && !empty($validated['destination_location']))
+                ? $validated['destination_location']
+                : ($assignment->location ?: 'Kabupaten Kolaka Utara');
+
+            $officerRecord = AssignmentOfficer::create([
+                'assignment_id' => $assignment->id,
+                'user_id' => $officerId,
+                'member_type' => $memberType,
+                'origin_location' => $originLoc,
+                'destination_location' => $destinationLoc,
+                'specific_task' => $specificTask,
+                'activity_role' => implode(', ', $roles),
+                'activity_roles' => $roles,
+                'status' => 'pending',
+                'progress_notes' => $validated['progress_notes'] ?? null,
+            ]);
+
+            $createdRecords[] = ['record' => $officerRecord, 'user' => $user];
+
+            if ($this->sheetService->isConfigured()) {
+                $this->sheetService->insert('assignment_officers', [
+                    'id' => $officerRecord->id,
+                    'assignment_id' => $assignment->id,
+                    'user_id' => $user->id,
+                    'specific_task' => $officerRecord->specific_task,
+                    'activity_role' => $officerRecord->activity_role,
+                    'status' => $officerRecord->status,
+                    'progress_notes' => $officerRecord->progress_notes ?? '',
+                    'created_at' => now()->toISOString(),
+                    'updated_at' => now()->toISOString(),
+                ]);
             }
         }
 
-        $officerRecord = AssignmentOfficer::create([
-            'assignment_id' => $assignment->id,
-            'user_id' => $validated['user_id'],
-            'specific_task' => $validated['specific_task'],
-            'activity_role' => $activityRole,
-            'status' => 'pending',
-            'progress_notes' => $validated['progress_notes'] ?? null,
-        ]);
-
-        $user = User::find($validated['user_id']);
-
-        if ($this->sheetService->isConfigured()) {
-            $this->sheetService->insert('assignment_officers', [
-                'id' => $officerRecord->id,
-                'assignment_id' => $assignment->id,
-                'user_id' => $user->id,
-                'specific_task' => $officerRecord->specific_task,
-                'status' => $officerRecord->status,
-                'progress_notes' => $officerRecord->progress_notes ?? '',
-                'created_at' => now()->toISOString(),
-                'updated_at' => now()->toISOString(),
-            ]);
+        if (empty($createdRecords)) {
+            return back()->with('error', 'Tidak ada petugas valid yang berhasil ditugaskan.');
         }
+
+        if (count($createdRecords) === 1) {
+            $singleUser = $createdRecords[0]['user'];
+            $singleRecord = $createdRecords[0]['record'];
+
+            ActivityLog::log(
+                'create',
+                'assignments',
+                "Menugaskan petugas {$singleUser->name} ({$singleRecord->roles_summary}) pada kegiatan {$assignment->title}."
+            );
+
+            return back()->with('success', "Petugas {$singleUser->name} ({$singleRecord->roles_summary}) berhasil ditugaskan!");
+        }
+
+        $countAdded = count($createdRecords);
+        $rolesSummary = $createdRecords[0]['record']->roles_summary;
+        $skippedCount = count($alreadyAssignedIds);
+        $skippedMsg = $skippedCount > 0 ? " ({$skippedCount} petugas lainnya sudah terdaftar sebelumnya)." : '';
 
         ActivityLog::log(
             'create',
             'assignments',
-            "Menugaskan petugas {$user->name} pada kegiatan {$assignment->title}."
+            "Menugaskan {$countAdded} petugas sekaligus ({$rolesSummary}) pada kegiatan {$assignment->title}."
         );
 
-        return back()->with('success', "Petugas {$user->name} berhasil ditugaskan!");
+        return back()->with('success', "Sebanyak {$countAdded} petugas ({$rolesSummary}) berhasil ditugaskan ke kegiatan ini!{$skippedMsg}");
     }
 
     /**
-     * Update an officer's specific task, status, or progress notes.
+     * Update an officer's specific task, role(s), status, or progress notes.
      */
     public function updateOfficerTask(Request $request, Assignment $assignment, AssignmentOfficer $assignmentOfficer)
     {
+        abort_if((int) $assignmentOfficer->assignment_id !== (int) $assignment->id, 404);
+
         $validated = $request->validate([
-            'specific_task' => ['required', 'string', 'max:500'],
+            'member_type' => ['nullable', Rule::in(AssignmentOfficer::MEMBER_TYPES)],
+            'origin_location' => ['nullable', 'string', 'max:255'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
+            'specific_task' => ['nullable', 'string', 'max:500'],
+            'activity_roles' => ['nullable', 'array', 'min:1'],
+            'activity_roles.*' => ['string', Rule::in(array_keys(AssignmentOfficer::ALL_ROLE_OPTIONS))],
+            'activity_role' => ['nullable', 'string', 'max:120'],
+            'is_active' => ['nullable', 'boolean'],
             'status' => ['required', Rule::in(['pending', 'in_progress', 'completed'])],
             'progress_notes' => ['nullable', 'string', 'max:500'],
+        ], [
+            'activity_roles.min' => 'Pilih minimal satu tugas spesifik petugas pada kegiatan ini.',
         ]);
 
-        $assignmentOfficer->update($validated);
+        $specificTask = trim((string) ($validated['specific_task'] ?? ''));
+        $resolvedRoles = $assignmentOfficer->roles_list;
+        if ($request->has('activity_roles') || $request->filled('activity_role')) {
+            $resolvedRoles = AssignmentOfficer::resolveRolesForRow(
+                $validated['activity_roles'] ?? null,
+                $validated['activity_role'] ?? null,
+                $specificTask,
+                $assignmentOfficer->user?->role,
+                $assignmentOfficer->user?->position
+            );
+        }
+
+        if ($specificTask === '') {
+            $specificTask = implode(', ', $resolvedRoles);
+        }
+
+        $updatePayload = [
+            'specific_task' => $specificTask,
+            'status' => $validated['status'],
+            'progress_notes' => $validated['progress_notes'] ?? null,
+        ];
+
+        if ($request->has('origin_location')) {
+            $updatePayload['origin_location'] = $validated['origin_location'] ?: null;
+        }
+
+        if ($request->has('destination_location')) {
+            $updatePayload['destination_location'] = $validated['destination_location'] ?: null;
+        }
+
+        if ($request->has('member_type') && !empty($validated['member_type'])) {
+            $updatePayload['member_type'] = $validated['member_type'];
+        }
+
+        if ($request->has('is_active')) {
+            $updatePayload['is_active'] = $request->boolean('is_active');
+        }
+
+        if ($request->has('activity_roles') || $request->filled('activity_role')) {
+            $updatePayload['activity_roles'] = $resolvedRoles;
+            $updatePayload['activity_role'] = implode(', ', $resolvedRoles);
+        }
+
+        $assignmentOfficer->update($updatePayload);
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->update('assignment_officers', $assignmentOfficer->id, [
                 'specific_task' => $assignmentOfficer->specific_task,
+                'activity_role' => $assignmentOfficer->activity_role,
                 'status' => $assignmentOfficer->status,
                 'progress_notes' => $assignmentOfficer->progress_notes ?? '',
                 'updated_at' => now()->toISOString(),
@@ -549,10 +803,39 @@ class AssignmentController extends Controller
         ActivityLog::log(
             'update',
             'assignments',
-            "Memperbarui tugas petugas {$assignmentOfficer->user->name} pada kegiatan {$assignment->title}."
+            "Memperbarui tugas petugas {$assignmentOfficer->user->name} ({$assignmentOfficer->roles_summary}) pada kegiatan {$assignment->title}."
         );
 
-        return back()->with('success', 'Rincian tugas dan status petugas berhasil diperbarui!');
+        return back()->with('success', 'Rincian tugas, role, dan status petugas berhasil diperbarui!');
+    }
+
+    /**
+     * Toggle active/inactive status for an officer assigned to an activity.
+     */
+    public function toggleOfficerActive(Request $request, Assignment $assignment, AssignmentOfficer $assignmentOfficer)
+    {
+        abort_if((int) $assignmentOfficer->assignment_id !== (int) $assignment->id, 404);
+
+        $newState = $request->has('is_active')
+            ? $request->boolean('is_active')
+            : !((bool) $assignmentOfficer->is_active);
+
+        $assignmentOfficer->update(['is_active' => $newState]);
+
+        $officerName = $assignmentOfficer->user?->name ?? 'Petugas Lapangan';
+        $statusText = $newState ? 'Aktif' : 'Tidak Aktif';
+
+        ActivityLog::log(
+            'toggle_status',
+            'assignments',
+            "Mengubah status keaktifan petugas {$officerName} pada kegiatan {$assignment->title} menjadi {$statusText}."
+        );
+
+        $msg = $newState
+            ? "Petugas {$officerName} berhasil diaktifkan kembali pada kegiatan ini."
+            : "Petugas {$officerName} dinonaktifkan dari kegiatan ini (histori tetap tersimpan dan kartu tugas disembunyikan dari akun petugas).";
+
+        return back()->with('success', $msg);
     }
 
     /**
@@ -584,12 +867,15 @@ class AssignmentController extends Controller
             'description' => ['nullable', 'string'],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
-            'location' => ['required', 'string', 'max:255'],
+            'location' => ['nullable', 'string', 'max:255'],
             'basis_dipa' => ['nullable', 'string', 'max:1000'],
             'st_number' => ['nullable', 'string', 'max:150'],
             'st_date' => ['nullable', 'date'],
             'basis_st' => ['nullable', 'string', 'max:1000'],
             'target_respondents' => ['nullable', 'integer', 'min:0'],
+            'team_structure' => ['nullable', 'string', 'in:two_tier,three_tier'],
+            'activity_roles' => ['nullable', 'array', 'min:1'],
+            'activity_roles.*' => ['string', Rule::in(array_keys(AssignmentOfficer::ALL_ROLE_OPTIONS))],
             'status' => ['required', Rule::in(['draft', 'ongoing', 'completed', 'cancelled'])],
             'is_enabled_by_admin' => ['nullable', 'boolean'],
             'excel_file' => ['nullable', 'file', 'extensions:xlsx,xls,csv,txt', 'max:10240'],
@@ -598,6 +884,8 @@ class AssignmentController extends Controller
         if ($includeOfficers) {
             $rules['officer_ids'] = ['nullable', 'array'];
             $rules['officer_ids.*'] = ['exists:users,id'];
+            $rules['default_officer_roles'] = ['nullable', 'array', 'min:1'];
+            $rules['default_officer_roles.*'] = ['string', Rule::in(array_keys(AssignmentOfficer::ALL_ROLE_OPTIONS))];
         }
 
         return $request->validate($rules, [
@@ -605,7 +893,6 @@ class AssignmentController extends Controller
             'start_date.required' => 'Tanggal mulai wajib diisi.',
             'end_date.required' => 'Tanggal selesai wajib diisi.',
             'end_date.after_or_equal' => 'Tanggal selesai harus sama atau setelah tanggal mulai.',
-            'location.required' => 'Lokasi kegiatan wajib diisi.',
             'target_respondents.integer' => 'Target responden harus berupa angka bulat positif.',
             'target_respondents.min' => 'Target responden tidak boleh bernilai negatif.',
         ]);
@@ -636,20 +923,67 @@ class AssignmentController extends Controller
      */
     public function downloadTemplate(Request $request)
     {
-        // Headers matching the official BPS field officers spreadsheet: NO, Nama, Jenis Kelamin, Penugasan, Kecamatan Asal, Kelas, BANK
+        // Headers matching the Daftar Petugas & Rincian Tugas table in activity detail:
+        // NO, Nama Petugas, Status, Role, Wilayah Asal, Wilayah Tugas, plus activity & respondent sample headers
         $headersList = [
             'NO',
-            'Nama',
+            'Nama Petugas',
+            'Status',
+            'Role',
+            'Wilayah Asal',
+            'Wilayah Tugas',
+            'Nama Kegiatan',
+            'Pembebanan Anggaran (DIPA)',
+            'Nama Sampel / Responden',
+            'ID SOBAT',
             'Jenis Kelamin',
-            'Penugasan',
-            'Kecamatan Asal',
-            'Kelas',
-            'BANK',
+        ];
+
+        $sampleRows = [
+            [
+                '1',
+                'Abd. Muis',
+                'Mitra',
+                'PPL',
+                'Lasusua',
+                'Wawo',
+                'Pendataan Lapangan Profil Responden Pertanian 2026',
+                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
+                'Rumah Tangga Ahmad Yani',
+                '740801001',
+                'Laki-Laki',
+            ],
+            [
+                '2',
+                'Asma Rahmani Nurfaidah, S.Tr.Stat.',
+                'Organik',
+                'PML',
+                'BPS Kolaka Utara',
+                'Wawo',
+                'Pendataan Lapangan Profil Responden Pertanian 2026',
+                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
+                'Rumah Tangga Sitti Aminah',
+                '740801002',
+                'Perempuan',
+            ],
+            [
+                '3',
+                'Narendra',
+                'Organik',
+                'Pengawas Kab.',
+                'BPS Kolaka Utara',
+                'Kabupaten Kolaka Utara',
+                'Pendataan Lapangan Profil Responden Pertanian 2026',
+                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
+                '',
+                '740801003',
+                'Laki-Laki',
+            ],
         ];
 
         if ($request->query('format') === 'xlsx') {
             $tmpPath = tempnam(sys_get_temp_dir(), 'tpl_xlsx') . '.xlsx';
-            $this->createCleanXlsxTemplate($tmpPath, $headersList);
+            $this->createCleanXlsxTemplate($tmpPath, $headersList, $sampleRows);
 
             return response()->stream(function () use ($tmpPath) {
                 readfile($tmpPath);
@@ -665,13 +999,16 @@ class AssignmentController extends Controller
             'Content-Disposition' => 'attachment; filename=Template_Kegiatan_dan_Sampel_SIMPEL.csv',
         ];
 
-        $callback = function () use ($headersList) {
+        $callback = function () use ($headersList, $sampleRows) {
             $handle = fopen('php://output', 'w');
             // Write UTF-8 BOM so Excel opens with proper encoding
             fputs($handle, "\xEF\xBB\xBF");
 
-            // Header matching the template exactly with empty data rows
+            // Header matching the template exactly with sample data rows
             fputcsv($handle, $headersList);
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
 
             fclose($handle);
         };
@@ -680,9 +1017,9 @@ class AssignmentController extends Controller
     }
 
     /**
-     * Generate an empty XLSX template file matching the exact BPS field officers spreadsheet format.
+     * Generate an XLSX template file matching the Daftar Petugas & Rincian Tugas table format.
      */
-    protected function createCleanXlsxTemplate(string $outputPath, array $headers): void
+    protected function createCleanXlsxTemplate(string $outputPath, array $headers, array $sampleRows = []): void
     {
         $zip = new \ZipArchive();
         if ($zip->open($outputPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
@@ -716,36 +1053,76 @@ class AssignmentController extends Controller
   </sheets>
 </workbook>');
 
-        $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="'.count($headers).'" uniqueCount="'.count($headers).'">';
+        // Shared strings list
+        $sharedStrings = [];
         foreach ($headers as $h) {
-            $ssXml .= '<si><t>' . htmlspecialchars($h, ENT_XML1) . '</t></si>';
+            $sharedStrings[] = (string) $h;
+        }
+        foreach ($sampleRows as $row) {
+            foreach ($row as $cell) {
+                $sharedStrings[] = (string) $cell;
+            }
+        }
+
+        $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="'.count($sharedStrings).'" uniqueCount="'.count($sharedStrings).'">';
+        foreach ($sharedStrings as $str) {
+            $ssXml .= '<si><t>' . htmlspecialchars($str, ENT_XML1) . '</t></si>';
         }
         $ssXml .= '</sst>';
         $zip->addFromString('xl/sharedStrings.xml', $ssXml);
 
+        // Column widths
+        $widths = [
+            1 => 8,   // NO
+            2 => 32,  // Nama Petugas
+            3 => 16,  // Status
+            4 => 20,  // Role
+            5 => 24,  // Wilayah Asal
+            6 => 24,  // Wilayah Tugas
+            7 => 38,  // Nama Kegiatan
+            8 => 38,  // Pembebanan Anggaran (DIPA)
+            9 => 30,  // Nama Sampel / Responden
+            10 => 16, // ID SOBAT
+            11 => 16, // Jenis Kelamin
+        ];
+
+        $colsXml = '<cols>';
+        for ($col = 1; $col <= count($headers); $col++) {
+            $w = $widths[$col] ?? 20;
+            $colsXml .= '<col min="'.$col.'" max="'.$col.'" width="'.$w.'" customWidth="1"/>';
+        }
+        $colsXml .= '</cols>';
+
         $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <cols>
-    <col min="1" max="1" width="8" customWidth="1"/>
-    <col min="2" max="2" width="28" customWidth="1"/>
-    <col min="3" max="3" width="18" customWidth="1"/>
-    <col min="4" max="4" width="30" customWidth="1"/>
-    <col min="5" max="5" width="22" customWidth="1"/>
-    <col min="6" max="6" width="24" customWidth="1"/>
-    <col min="7" max="7" width="18" customWidth="1"/>
-  </cols>
-  <sheetData>
-    <row r="1">
-      <c r="A1" t="s"><v>0</v></c>
-      <c r="B1" t="s"><v>1</v></c>
-      <c r="C1" t="s"><v>2</v></c>
-      <c r="D1" t="s"><v>3</v></c>
-      <c r="E1" t="s"><v>4</v></c>
-      <c r="F1" t="s"><v>5</v></c>
-      <c r="G1" t="s"><v>6</v></c>
-    </row>
-  </sheetData>
+  '.$colsXml.'
+  <sheetData>';
+
+        $strIndex = 0;
+        // Header Row (r=1)
+        $sheetXml .= '<row r="1">';
+        for ($c = 0; $c < count($headers); $c++) {
+            $colLetter = $this->excelParser->indexToColumnLetter($c);
+            $sheetXml .= '<c r="'.$colLetter.'1" t="s"><v>'.$strIndex.'</v></c>';
+            $strIndex++;
+        }
+        $sheetXml .= '</row>';
+
+        // Sample Data Rows (r=2, 3, ...)
+        foreach ($sampleRows as $rIdx => $rowCells) {
+            $rowNum = $rIdx + 2;
+            $sheetXml .= '<row r="'.$rowNum.'">';
+            for ($c = 0; $c < count($rowCells); $c++) {
+                $colLetter = $this->excelParser->indexToColumnLetter($c);
+                $sheetXml .= '<c r="'.$colLetter.$rowNum.'" t="s"><v>'.$strIndex.'</v></c>';
+                $strIndex++;
+            }
+            $sheetXml .= '</row>';
+        }
+
+        $sheetXml .= '  </sheetData>
 </worksheet>';
+
         $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
         $zip->close();
     }
@@ -786,7 +1163,7 @@ class AssignmentController extends Controller
         $title = trim($firstRow['nama_kegiatan'] ?? '');
         $dipa = trim($firstRow['pembebanan_anggaran'] ?? '');
 
-        $districts = array_values(array_unique(array_filter(array_map(fn($r) => trim($r['wilayah_tugas'] ?? ''), $parsedRows))));
+        $districts = array_values(array_unique(array_filter(array_map(fn($r) => trim($r['wilayah_tugas'] ?? ($r['wilayah_asal'] ?? '')), $parsedRows))));
         $location = !empty($districts)
             ? 'Kecamatan ' . implode(', ', array_slice($districts, 0, 4)) . (count($districts) > 4 ? ' dll' : '')
             : 'Kabupaten Kolaka Utara';
@@ -803,11 +1180,19 @@ class AssignmentController extends Controller
 
             if (!empty($pName)) {
                 if (!isset($officerSummary[$pName])) {
+                    $status = trim($row['status'] ?? '');
+                    $role = trim($row['role'] ?? '') ?: trim($row['penugasan'] ?? '');
+                    $origin = trim($row['wilayah_asal'] ?? '');
+                    $destination = trim($row['wilayah_tugas'] ?? '');
+
                     $officerSummary[$pName] = [
                         'name' => $pName,
                         'id_sobat' => trim((string) ($row['id_sobat'] ?? '')),
-                        'task' => trim($row['penugasan'] ?? '') ?: 'Petugas Pendataan Lapangan',
-                        'district' => trim($row['wilayah_tugas'] ?? '') ?: 'Lasusua',
+                        'status' => $status,
+                        'role' => $role ?: 'PPL',
+                        'origin' => $origin,
+                        'task' => $role ?: 'Petugas Pendataan Lapangan',
+                        'district' => $destination ?: ($origin ?: 'Lasusua'),
                         'gender' => trim($row['jenis_kelamin'] ?? ''),
                         'samples' => 0,
                     ];
@@ -843,7 +1228,7 @@ class AssignmentController extends Controller
         $officerCount = count($officerSummary);
         $message = ($sampleCount > 0)
             ? "Berhasil membaca berkas! Ditemukan kegiatan '{$title}', {$officerCount} petugas, dan {$sampleCount} sampel responden."
-            : "Berhasil membaca berkas! Ditemukan {$officerCount} petugas lapangan di " . count($districts) . " kecamatan asal.";
+            : "Berhasil membaca berkas! Ditemukan {$officerCount} petugas lapangan di " . count($districts) . " wilayah pelaksanaan.";
 
         return response()->json([
             'success' => true,
@@ -871,8 +1256,12 @@ class AssignmentController extends Controller
         foreach ($parsedRows as $row) {
             $namaPetugas = trim($row['nama_petugas'] ?? '');
             $idSobat = trim((string) ($row['id_sobat'] ?? ''));
-            $penugasan = trim($row['penugasan'] ?? '') ?: 'Petugas Pendataan Lapangan';
-            $wilayah = trim($row['wilayah_tugas'] ?? '') ?: 'Lasusua';
+            $statusRaw = trim($row['status'] ?? '');
+            $roleRaw = trim($row['role'] ?? '');
+            $penugasan = $roleRaw ?: (trim($row['penugasan'] ?? '') ?: 'PPL');
+            $wilayahAsal = trim($row['wilayah_asal'] ?? '');
+            $wilayahTugas = trim($row['wilayah_tugas'] ?? '');
+            $wilayah = $wilayahTugas ?: ($wilayahAsal ?: 'Lasusua');
             $namaSampel = trim($row['nama_sampel'] ?? '');
 
             if (empty($namaPetugas) && empty($namaSampel)) {
@@ -911,15 +1300,26 @@ class AssignmentController extends Controller
                     $genderVal = (stripos($gender, 'p') === 0 || stripos($gender, 'wanita') !== false) ? 'Perempuan' : 'Laki-Laki';
                 }
 
+                $isOrganik = false;
+                if (!empty($statusRaw)) {
+                    $isOrganik = (AssignmentOfficer::canonicalizeMemberType($statusRaw) === AssignmentOfficer::TYPE_ORGANIK);
+                } else {
+                    $isOrganik = (
+                        stripos($penugasan, 'pml') !== false ||
+                        stripos($penugasan, 'pengawas') !== false ||
+                        stripos($penugasan, 'pemeriksa') !== false
+                    );
+                }
+
                 $officer = User::create([
                     'name' => $namaPetugas,
                     'sobat_id' => $idSobat ?: null,
                     'username' => $cleanUsername,
                     'email' => $cleanEmail,
                     'password' => Hash::make('bps7408'),
-                    'role' => (stripos($penugasan, 'pml') !== false || stripos($penugasan, 'pengawas') !== false || stripos($penugasan, 'pemeriksa') !== false) ? 'pegawai' : 'petugas',
+                    'role' => $isOrganik ? 'pegawai' : 'petugas',
                     'status' => 'active',
-                    'district' => $wilayah,
+                    'district' => $wilayahAsal ?: $wilayah,
                     'gender' => $genderVal,
                 ]);
                 $createdOfficers++;
@@ -927,14 +1327,27 @@ class AssignmentController extends Controller
 
             // 2. Assign officer to assignment
             if ($officer) {
-                $activityRole = 'PCL';
-                if (stripos($penugasan, 'pml') !== false || stripos($penugasan, 'pengawas') !== false) {
-                    $activityRole = 'PML';
-                } elseif (stripos($penugasan, 'psms') !== false || stripos($penugasan, 'koseka') !== false) {
-                    $activityRole = 'PSMS';
-                } elseif (stripos($penugasan, 'pcl') !== false || stripos($penugasan, 'pencacah') !== false) {
-                    $activityRole = 'PCL';
-                }
+                $canonicalType = AssignmentOfficer::canonicalizeMemberType($statusRaw);
+
+                $resolvedRoles = AssignmentOfficer::resolveRolesForRow(
+                    !empty($roleRaw) ? [$roleRaw] : null,
+                    $roleRaw ?: null,
+                    $penugasan,
+                    $officer->role,
+                    $officer->position
+                );
+                $rolesString = implode(', ', $resolvedRoles);
+                $memberType = $canonicalType ?? AssignmentOfficer::resolveMemberType(
+                    null,
+                    $penugasan,
+                    $resolvedRoles,
+                    $officer->role,
+                    $officer->position,
+                    $officer->nik
+                );
+
+                $resolvedOrigin = $wilayahAsal ?: ($officer->district ?: ($memberType === AssignmentOfficer::TYPE_ORGANIK ? 'BPS Kolaka Utara' : $wilayah));
+                $resolvedDestination = $wilayahTugas ?: ($wilayahAsal ?: 'Lasusua');
 
                 $link = AssignmentOfficer::firstOrCreate(
                     [
@@ -942,15 +1355,36 @@ class AssignmentController extends Controller
                         'user_id' => $officer->id,
                     ],
                     [
+                        'member_type' => $memberType,
+                        'origin_location' => $resolvedOrigin,
+                        'destination_location' => $resolvedDestination,
                         'specific_task' => $penugasan,
-                        'activity_role' => $activityRole,
+                        'activity_role' => $rolesString,
+                        'activity_roles' => $resolvedRoles,
                         'status' => 'pending',
                     ]
                 );
                 if ($link->wasRecentlyCreated) {
                     $assignedOfficers++;
-                } elseif (empty($link->activity_role) || $link->activity_role === 'PCL') {
-                    $link->update(['activity_role' => $activityRole]);
+                } else {
+                    $updates = [];
+                    if (!empty($canonicalType)) {
+                        $updates['member_type'] = $canonicalType;
+                    }
+                    if (!empty($wilayahAsal)) {
+                        $updates['origin_location'] = $wilayahAsal;
+                    }
+                    if (!empty($wilayahTugas)) {
+                        $updates['destination_location'] = $wilayahTugas;
+                    }
+                    if (!empty($roleRaw) || empty($link->activity_roles) || ($link->activity_role === 'PCL' && $resolvedRoles !== ['PCL'])) {
+                        $updates['activity_role'] = $rolesString;
+                        $updates['activity_roles'] = $resolvedRoles;
+                        $updates['specific_task'] = $penugasan;
+                    }
+                    if (!empty($updates)) {
+                        $link->update($updates);
+                    }
                 }
             }
 

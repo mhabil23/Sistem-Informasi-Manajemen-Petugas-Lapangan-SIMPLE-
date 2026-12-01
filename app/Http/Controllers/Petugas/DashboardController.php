@@ -24,14 +24,15 @@ class DashboardController extends Controller
         $user = Auth::user();
 
         // 1. Assignment Stats
-        $myAssignmentsQuery = AssignmentOfficer::where('user_id', $user->id);
+        $myAssignmentsQuery = AssignmentOfficer::active()->where('user_id', $user->id);
         $totalAssignedTasks = (clone $myAssignmentsQuery)->count();
         $tasksInProgress = (clone $myAssignmentsQuery)->where('status', 'in_progress')->count();
         $tasksCompleted = (clone $myAssignmentsQuery)->where('status', 'completed')->count();
 
         // 2. Respondents Inputted by This Officer & Target Calculation
         $totalRespondents = Respondent::where('officer_id', $user->id)->count();
-        $assignedTargetSum = (int) AssignmentOfficer::where('assignment_officers.user_id', $user->id)
+        $assignedTargetSum = (int) AssignmentOfficer::active()
+            ->where('assignment_officers.user_id', $user->id)
             ->join('assignments', 'assignments.id', '=', 'assignment_officers.assignment_id')
             ->sum('assignments.target_respondents');
         $targetRespondents = $assignedTargetSum > 0 ? $assignedTargetSum : ($totalRespondents > 120 ? ceil($totalRespondents / 50) * 50 : 120);
@@ -39,7 +40,7 @@ class DashboardController extends Controller
         $remainingRespondents = max(0, $targetRespondents - $totalRespondents);
 
         // Nearest Active Task with Deadline (only from visible assignments)
-        $nearestTaskDeadline = AssignmentOfficer::with('assignment')
+        $nearestTaskDeadline = AssignmentOfficer::active()->with('assignment')
             ->where('user_id', $user->id)
             ->whereIn('status', ['pending', 'in_progress'])
             ->whereHas('assignment', function ($q) {
@@ -112,7 +113,7 @@ class DashboardController extends Controller
         $isAssignmentPortalEnabled = $visibilityService->isGlobalEnabled();
         $assignmentEmptyMessage = $visibilityService->getEmptyMessage();
 
-        $activeTasks = AssignmentOfficer::with('assignment')
+        $activeTasks = AssignmentOfficer::active()->with('assignment')
             ->where('user_id', $user->id)
             ->whereIn('status', ['pending', 'in_progress'])
             ->whereHas('assignment', function ($q) {

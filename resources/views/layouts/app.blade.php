@@ -52,6 +52,7 @@
                 <div class="sp-sidebar-nav">
                     @php
                         $sidebarReportBadge = max((int) ($adminPendingReportsCount ?? 0), (int) ($adminUnreadNotifCount ?? 0));
+                        $pendingRejCount = (int) ($adminPendingRejectionsCount ?? 0);
                     @endphp
                     @if(auth()->user()->isAdmin())
                         <!-- ADMIN MENU -->
@@ -68,7 +69,7 @@
                         </a>
                         <a href="{{ route('admin.assignments.index') }}" class="sp-nav-link {{ request()->routeIs('admin.assignments.*') ? 'active' : '' }}">
                             <i class="bi bi-check2-square sp-nav-icon"></i>
-                            <span>Kegiatan &amp; Tugas</span>
+                            <span>Survei &amp; Sensus</span>
                         </a>
                         <a href="{{ route('admin.schedules.index') }}" class="sp-nav-link {{ request()->routeIs('admin.schedules.*') ? 'active' : '' }}">
                             <i class="bi bi-calendar3 sp-nav-icon"></i>
@@ -87,6 +88,10 @@
                         <a href="{{ route('admin.progress.field') }}" class="sp-nav-link {{ request()->routeIs('admin.progress.field*') ? 'active' : '' }}">
                             <i class="bi bi-graph-up-arrow sp-nav-icon"></i>
                             <span>Progres Pendataan Lapangan</span>
+                            <span id="sidebarFieldRejectionBadge"
+                                  class="badge bg-danger text-white rounded-circle align-items-center justify-content-center sp-nav-badge {{ $pendingRejCount > 0 ? 'd-inline-flex' : 'd-none' }}"
+                                  style="min-width: 20px; height: 20px; padding: 0 5px; font-size: 0.68rem;"
+                                  title="{{ $pendingRejCount }} penolakan responden menunggu verifikasi">{{ $pendingRejCount }}</span>
                         </a>
                         <a href="{{ route('admin.progress.documents') }}" class="sp-nav-link {{ request()->routeIs('admin.progress.documents*') ? 'active' : '' }}">
                             <i class="bi bi-clipboard2-data sp-nav-icon"></i>
@@ -146,7 +151,7 @@
                         <div class="sp-nav-heading">Manajemen &amp; Penugasan</div>
                         <a href="{{ route('admin.assignments.index') }}" class="sp-nav-link {{ request()->routeIs('admin.assignments.*') ? 'active' : '' }}">
                             <i class="bi bi-check2-square sp-nav-icon"></i>
-                            <span>Kegiatan &amp; Tugas</span>
+                            <span>Survei &amp; Sensus</span>
                         </a>
                         <a href="{{ route('admin.schedules.index') }}" class="sp-nav-link {{ request()->routeIs('admin.schedules.*') ? 'active' : '' }}">
                             <i class="bi bi-calendar3 sp-nav-icon"></i>
@@ -165,6 +170,10 @@
                         <a href="{{ route('admin.progress.field') }}" class="sp-nav-link {{ request()->routeIs('admin.progress.field*') ? 'active' : '' }}">
                             <i class="bi bi-graph-up-arrow sp-nav-icon"></i>
                             <span>Progres Pendataan Lapangan</span>
+                            <span id="sidebarFieldRejectionBadge"
+                                  class="badge bg-danger text-white rounded-circle align-items-center justify-content-center sp-nav-badge {{ $pendingRejCount > 0 ? 'd-inline-flex' : 'd-none' }}"
+                                  style="min-width: 20px; height: 20px; padding: 0 5px; font-size: 0.68rem;"
+                                  title="{{ $pendingRejCount }} penolakan responden menunggu verifikasi">{{ $pendingRejCount }}</span>
                         </a>
                         <a href="{{ route('admin.progress.documents') }}" class="sp-nav-link {{ request()->routeIs('admin.progress.documents*') ? 'active' : '' }}">
                             <i class="bi bi-clipboard2-data sp-nav-icon"></i>
@@ -788,6 +797,15 @@
                         if (sidebarBadge) {
                             sidebarBadge.textContent = sbCount;
                             sidebarBadge.classList.toggle('d-none', sbCount <= 0);
+                        }
+
+                        const rejBadge = document.getElementById('sidebarFieldRejectionBadge');
+                        const rejCount = Number(data.pending_rejections_count || 0);
+                        if (rejBadge) {
+                            rejBadge.textContent = rejCount;
+                            rejBadge.classList.toggle('d-none', rejCount <= 0);
+                            rejBadge.classList.toggle('d-inline-flex', rejCount > 0);
+                            rejBadge.title = `${rejCount} penolakan responden menunggu verifikasi`;
                         }
 
                         const subtitle = document.getElementById('adminPendingSubtitle');

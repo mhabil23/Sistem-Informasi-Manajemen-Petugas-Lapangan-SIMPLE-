@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Respondent extends Model
@@ -40,6 +41,14 @@ class Respondent extends Model
     public const PROCESSING_ENTRY = 'entry';
     public const PROCESSING_CLEAN = 'clean';
 
+    public const INACTIVE_REASONS = [
+        'Menolak' => 'Menolak Didata',
+        'Pindah Domisili' => 'Pindah Domisili / Alamat',
+        'Tidak Ditemukan' => 'Responden / Bangunan Tidak Ditemukan',
+        'Bangunan Kosong' => 'Bangunan Kosong / Tidak Berpenghuni',
+        'Lainnya' => 'Lainnya',
+    ];
+
     protected $fillable = [
         'name',
         'family_head_name',
@@ -52,6 +61,10 @@ class Respondent extends Model
         'purpose',
         'progress_status',
         'processing_status',
+        'is_active',
+        'inactive_reason',
+        'inactive_notes',
+        'replacement_for_id',
         'received_at',
         'edited_at',
         'entered_at',
@@ -62,12 +75,23 @@ class Respondent extends Model
     ];
 
     protected $casts = [
+        'is_active' => 'boolean',
         'input_date' => 'date',
         'received_at' => 'datetime',
         'edited_at' => 'datetime',
         'entered_at' => 'datetime',
         'cleaned_at' => 'datetime',
     ];
+
+    public function getSampleStatusBadgeAttribute(): string
+    {
+        if ($this->is_active) {
+            return '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 text-nowrap fw-semibold" style="font-size: 0.68rem;"><i class="bi bi-check-circle-fill me-1"></i>Sampel Aktif</span>';
+        }
+
+        $reason = $this->inactive_reason ? ": {$this->inactive_reason}" : '';
+        return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 text-nowrap fw-semibold" style="font-size: 0.68rem;" title="' . e($this->inactive_notes ?: 'Sampel Nonaktif') . '"><i class="bi bi-x-circle-fill me-1"></i>Nonaktif' . e($reason) . '</span>';
+    }
 
     public function getProcessingStatusLabelAttribute(): string
     {
@@ -136,7 +160,11 @@ class Respondent extends Model
                 : $this->assignment->assignmentOfficers()->with('user')->get();
 
             $pmls = $assignmentOfficers->filter(function ($ao) {
-                return $ao->activity_role === 'PML' || ($ao->user && $ao->user->role === 'pegawai');
+                return ($ao->is_active ?? true) && (
+                    $ao->hasRole(AssignmentOfficer::ROLE_PML)
+                    || $ao->hasRole(AssignmentOfficer::ROLE_PENGAWAS_KABUPATEN)
+                    || ($ao->user && $ao->user->role === 'pegawai')
+                );
             });
 
             if ($pmls->isNotEmpty()) {
@@ -178,26 +206,39 @@ class Respondent extends Model
         return null;
     }
 
-    protected function casts(): array
+    public function basts(): HasMany
     {
-        return [
-            'input_date' => 'date',
-        ];
+        return $this->hasMany(RespondentBast::class, 'respondent_id');
     }
 
     public function assignment(): BelongsTo
     {
-        return $this->belongsTo(Assignment::class, 'assignment_id');
+        return $this->belongsTo(Assignment::class);
     }
 
     public function officer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'officer_id')->withTrashed();
+        return $this->belongsTo(User::class, 'officer_id');
     }
 
-    public function basts(): HasMany
+    public function replacementFor(): BelongsTo
     {
-        return $this->hasMany(RespondentBast::class, 'respondent_id');
+        return $this->belongsTo(Respondent::class, 'replacement_for_id');
+    }
+
+    public function replacements(): HasMany
+    {
+        return $this->hasMany(Respondent::class, 'replacement_for_id');
+    }
+
+    public function rejections(): HasMany
+    {
+        return $this->hasMany(RespondentRejection::class, 'respondent_id');
+    }
+
+    public function latestRejection(): HasOne
+    {
+        return $this->hasOne(RespondentRejection::class, 'respondent_id')->latestOfMany();
     }
 }
 

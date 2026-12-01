@@ -1,28 +1,43 @@
 <div class="card mb-3 border border-primary-subtle rounded-3">
     <div class="card-header bg-light py-2 px-3 fw-bold text-dark small d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>
-            <i class="bi bi-camera-fill text-primary me-1"></i> DOKUMENTASI LANGSUNG KAMERA (LOKASI &amp; WAKTU REAL-TIME)
+            <i class="bi bi-camera-fill text-primary me-1"></i> DOKUMENTASI FOTO LAPANGAN (KAMERA LANGSUNG / UNGGAH GALERI)
         </span>
-        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">
-            <i class="bi bi-slash-circle me-1"></i> Tanpa Upload Galeri
-        </span>
+        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+            <span class="badge bg-danger text-white rounded-pill px-2.5 py-1" style="font-size: 0.72rem;">
+                <i class="bi bi-asterisk me-0.5"></i> Wajib Minimal 1 Foto
+            </span>
+            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1" style="font-size: 0.72rem;">
+                <i class="bi bi-check2-circle me-1"></i> Kamera &amp; Galeri
+            </span>
+        </div>
     </div>
     <div class="card-body p-3">
         @if(!empty($showExisting))
             <div id="{{ $prefix }}_existing_photos_box" class="mb-3 d-none">
                 <div class="small fw-semibold text-secondary mb-2">
-                    <i class="bi bi-images text-primary me-1"></i> Foto Kamera Tersimpan Sebelumnya:
+                    <i class="bi bi-images text-primary me-1"></i> Foto Dokumentasi Tersimpan Sebelumnya:
                 </div>
                 <div id="{{ $prefix }}_existing_photos_list" class="row g-2"></div>
             </div>
         @endif
 
-        <div class="alert alert-info py-2 px-3 mb-3 small border-info border-opacity-25 rounded-3">
-            <i class="bi bi-crosshair text-info me-1"></i>
-            Dokumentasi <strong>wajib diambil langsung dari kamera</strong>. Sistem otomatis mengunci koordinat GPS, nama lokasi, serta tanggal &amp; waktu real-time langsung ke dalam foto.
+        <!-- Alert Ketentuan Foto Dokumentasi & Toleransi Unggah Galeri -->
+        <div class="alert alert-warning py-2.5 px-3 mb-3 small border-warning border-opacity-50 rounded-3">
+            <div class="d-flex align-items-start gap-2">
+                <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0 mt-0.5"></i>
+                <div>
+                    <strong class="text-dark d-block mb-1">Ketentuan Wajib Dokumentasi Foto Lapangan:</strong>
+                    <div class="text-secondary" style="line-height: 1.45;">
+                        1. <strong>Wajib minimal 1 foto</strong> untuk setiap laporan perjalanan dinas.<br>
+                        2. <strong>Boleh ambil langsung dari kamera</strong> atau <strong>unggah dari galeri</strong> (bagi petugas yang mendata hari ini namun baru menginput laporan keesokan harinya).<br>
+                        3. <strong class="text-danger">Penting:</strong> Foto dari galeri <u>wajib memiliki cap waktu (watermark/timestamp)</u> dan <u>bertanggal sama dengan pelaksanaan perjalanan dinas</u>.
+                    </div>
+                </div>
+            </div>
         </div>
 
-        <!-- Bar Telemetry Real-Time -->
+        <!-- Bar Telemetry Real-Time (untuk Kamera Langsung) -->
         <div class="p-2.5 bg-light border rounded-3 mb-3">
             <div class="row g-2 align-items-center small">
                 <div class="col-md-5">
@@ -41,10 +56,13 @@
             </div>
         </div>
 
-        <!-- Kontrol Kamera & GPS -->
-        <div class="d-flex flex-wrap gap-2 mb-2">
-            <button type="button" id="{{ $prefix }}_btn_start_cam" class="btn btn-sm btn-primary rounded-pill px-3" onclick="perjadinCamera.start('{{ $prefix }}')">
-                <i class="bi bi-camera-video me-1"></i> Aktifkan Kamera
+        <!-- Kontrol Pilihan: Kamera Langsung atau Unggah Galeri -->
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" id="{{ $prefix }}_btn_start_cam" class="btn btn-sm btn-primary rounded-pill px-3 shadow-sm" onclick="perjadinCamera.start('{{ $prefix }}')">
+                <i class="bi bi-camera-video me-1"></i> Buka Kamera Langsung
+            </button>
+            <button type="button" id="{{ $prefix }}_btn_gallery" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold shadow-sm" onclick="triggerGalleryUpload('{{ $prefix }}')">
+                <i class="bi bi-images me-1"></i> Unggah dari Galeri
             </button>
             <button type="button" id="{{ $prefix }}_btn_switch_cam" class="btn btn-sm btn-outline-secondary rounded-pill d-none" onclick="perjadinCamera.switchFacing('{{ $prefix }}')">
                 <i class="bi bi-arrow-repeat me-1"></i> Ganti Kamera (Depan/Belakang)
@@ -54,14 +72,22 @@
             </button>
         </div>
 
+        <!-- Hidden File Input untuk Unggah Galeri -->
+        <input type="file" id="{{ $prefix }}_gallery_input" accept="image/png,image/jpeg,image/jpg,image/webp" multiple class="d-none" onchange="handleGalleryFilesSelected('{{ $prefix }}', this)">
+
         <!-- Viewfinder Kamera Langsung -->
-        <div class="position-relative bg-dark rounded-3 overflow-hidden mb-3 text-center" style="min-height: 230px;">
-            <div id="{{ $prefix }}_cam_placeholder" class="d-flex flex-column align-items-center justify-content-center text-white p-4" style="min-height: 230px;">
+        <div class="position-relative bg-dark rounded-3 overflow-hidden mb-3 text-center" style="min-height: 220px;">
+            <div id="{{ $prefix }}_cam_placeholder" class="d-flex flex-column align-items-center justify-content-center text-white p-4" style="min-height: 220px;">
                 <i class="bi bi-camera display-5 text-info mb-2"></i>
-                <div id="{{ $prefix }}_cam_status_msg" class="small text-light mb-2">Kamera siap diaktifkan untuk mengambil dokumentasi lapangan.</div>
-                <button type="button" class="btn btn-sm btn-info text-dark fw-semibold rounded-pill px-3" onclick="perjadinCamera.start('{{ $prefix }}')">
-                    <i class="bi bi-power me-1"></i> Buka Kamera &amp; Lacak GPS
-                </button>
+                <div id="{{ $prefix }}_cam_status_msg" class="small text-light mb-2">Kamera siap diaktifkan untuk mengambil dokumentasi real-time di lapangan.</div>
+                <div class="d-flex flex-wrap gap-2 justify-content-center">
+                    <button type="button" class="btn btn-sm btn-info text-dark fw-semibold rounded-pill px-3 shadow-sm" onclick="perjadinCamera.start('{{ $prefix }}')">
+                        <i class="bi bi-power me-1"></i> Buka Kamera &amp; Lacak GPS
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-light rounded-pill px-3" onclick="triggerGalleryUpload('{{ $prefix }}')">
+                        <i class="bi bi-folder2-open me-1"></i> Pilih dari Galeri Foto
+                    </button>
+                </div>
             </div>
 
             <video id="{{ $prefix }}_cam_video" autoplay playsinline muted class="w-100 d-none" style="max-height: 360px; object-fit: cover; display: block;"></video>
@@ -74,23 +100,23 @@
             </div>
         </div>
 
-        <!-- Tombol Jepret -->
+        <!-- Tombol Jepret Kamera Langsung -->
         <div id="{{ $prefix }}_snap_wrapper" class="d-grid mb-3 d-none">
             <button type="button" id="{{ $prefix }}_btn_snap" class="btn btn-success fw-bold py-2 rounded-pill shadow-sm" onclick="perjadinCamera.capture('{{ $prefix }}')">
                 <i class="bi bi-camera-fill me-1"></i> Ambil Foto Kamera Sekarang
             </button>
         </div>
 
-        <!-- Hasil Foto Kamera -->
+        <!-- Hasil Foto Dokumentasi Terlampir -->
         <div>
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <label class="form-label small fw-semibold text-secondary mb-0">
-                    Hasil Foto Kamera (Tercap Lokasi &amp; Waktu):
+                    <i class="bi bi-images text-primary me-1"></i> Foto Dokumentasi Terlampir (Kamera / Galeri Bertimestamp):
                 </label>
-                <span id="{{ $prefix }}_captured_count" class="badge bg-secondary-subtle text-dark border rounded-pill">0 Foto Baru</span>
+                <span id="{{ $prefix }}_captured_count" class="badge bg-secondary-subtle text-dark border rounded-pill">0 Foto Terlampir</span>
             </div>
-            <div id="{{ $prefix }}_captured_empty" class="border border-dashed rounded-3 p-3 text-center text-muted small bg-light">
-                Belum ada foto baru yang diambil dari kamera.
+            <div id="{{ $prefix }}_captured_empty" class="border border-dashed border-danger-subtle rounded-3 p-3 text-center text-muted small bg-light">
+                <i class="bi bi-exclamation-circle text-danger me-1"></i> Belum ada foto dokumentasi yang dilampirkan. <strong>Wajib minimal 1 foto kegiatan lapangan</strong>.
             </div>
             <div id="{{ $prefix }}_captured_grid" class="row g-2"></div>
             <div id="{{ $prefix }}_captured_inputs"></div>
