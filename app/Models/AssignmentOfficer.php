@@ -110,7 +110,10 @@ class AssignmentOfficer extends Model
     public function getRolesListAttribute(): array
     {
         $raw = $this->activity_roles;
-        if (!empty($raw) && is_array($raw)) {
+        if (is_array($raw)) {
+            if (empty($raw)) {
+                return [];
+            }
             return static::normalizeRoles($raw);
         }
 
@@ -118,7 +121,7 @@ class AssignmentOfficer extends Model
             return static::normalizeRoles(explode(',', (string) $this->activity_role));
         }
 
-        return [self::ROLE_PPL];
+        return [];
     }
 
     /**
@@ -457,25 +460,27 @@ class AssignmentOfficer extends Model
 
     public function getResolvedOriginLocationAttribute(): string
     {
-        if (!empty($this->origin_location)) {
-            return $this->origin_location;
+        $rawOrigin = trim((string) $this->origin_location);
+        if ($rawOrigin !== '' && strtolower($rawOrigin) !== 'match') {
+            return $rawOrigin;
         }
 
-        if ($this->user && !empty($this->user->district)) {
-            return $this->user->district . ($this->user->village ? ' (' . $this->user->village . ')' : '');
+        if ($this->user) {
+            return $this->user->resolved_origin_location;
         }
 
         if ($this->isOrganik()) {
             return 'BPS Kolaka Utara';
         }
 
-        return $this->user?->address ?: 'Kolaka Utara';
+        return 'Kolaka Utara';
     }
 
     public function getResolvedDestinationLocationAttribute(): string
     {
-        if (!empty($this->destination_location)) {
-            return $this->destination_location;
+        $rawDest = trim((string) $this->destination_location);
+        if ($rawDest !== '') {
+            return $rawDest;
         }
 
         if ($this->assignment_id && $this->user_id) {
@@ -492,11 +497,7 @@ class AssignmentOfficer extends Model
             }
         }
 
-        if ($this->hasRole(self::ROLE_PENGAWAS_KABUPATEN) || $this->hasRole(self::ROLE_PML)) {
-            return $this->assignment?->location ?: 'Kabupaten Kolaka Utara';
-        }
-
-        return $this->assignment?->location ?: ($this->user?->district ?: 'Kabupaten Kolaka Utara');
+        return '';
     }
 
     public function getDisplayLocationAttribute(): string

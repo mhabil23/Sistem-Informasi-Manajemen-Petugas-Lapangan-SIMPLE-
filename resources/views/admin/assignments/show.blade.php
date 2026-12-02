@@ -464,6 +464,7 @@
                         <option value="{{ strtolower($roleKey) }}">{{ $roleMeta['short_label'] }}</option>
                     @endif
                 @endforeach
+                <option value="unassigned">Belum Pilih Role</option>
             </select>
 
             <!-- Filter Keaktifan Petugas -->
@@ -533,7 +534,9 @@
                         $memberType = $officerAssigned->resolved_member_type;
                         $typeMeta = \App\Models\AssignmentOfficer::memberTypeBadgeMeta($memberType);
                         $memberRoles = $officerAssigned->roles_list;
-                        $memberRolesToken = '|' . implode('|', array_map('strtolower', $memberRoles)) . '|';
+                        $memberRolesToken = !empty($memberRoles)
+                            ? '|' . implode('|', array_map('strtolower', $memberRoles)) . '|'
+                            : '|unassigned|';
                         $rawTask = trim((string) ($officerAssigned->specific_task ?? ''));
                         $redundantTasks = ['mitra/ ppl', 'mitra/pml', 'mitra/ pml', 'mitra / ppl', 'mitra / pml', 'ppl', 'pml', 'pcl', 'pengawas kabupaten'];
                         $showExtraTask = $rawTask !== '' && !in_array(strtolower($rawTask), $redundantTasks, true)
@@ -543,8 +546,8 @@
                         $editPayload = [
                             'id' => $officerAssigned->id,
                             'member_type' => $memberType,
-                            'origin_location' => $officerAssigned->origin_location,
-                            'destination_location' => $officerAssigned->destination_location,
+                            'origin_location' => $originLoc,
+                            'destination_location' => $destLoc,
                             'specific_task' => $officerAssigned->specific_task,
                             'status' => $officerAssigned->status,
                             'is_active' => $isMemberActive,
@@ -586,11 +589,27 @@
                             </span>
                         </td>
                         <td>
-                            @include('partials._assignment_role_badges', ['roles' => $memberRoles])
-                            @if($showExtraTask)
-                                <div class="text-muted text-truncate mt-1" style="font-size: 0.71rem;" title="{{ $rawTask }}">
-                                    {{ $rawTask }}
-                                </div>
+                            @if(empty($memberRoles))
+                                @if(auth()->user()->isAdmin())
+                                    <button type="button"
+                                            class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1"
+                                            style="font-size: 0.7rem; cursor: pointer;"
+                                            onclick='openEditOfficerModal(@json($editPayload))'
+                                            title="Klik untuk memilih Role petugas">
+                                        <i class="bi bi-exclamation-circle-fill"></i> Pilih Role
+                                    </button>
+                                @else
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.7rem;">
+                                        <i class="bi bi-exclamation-circle-fill"></i> Pilih Role
+                                    </span>
+                                @endif
+                            @else
+                                @include('partials._assignment_role_badges', ['roles' => $memberRoles])
+                                @if($showExtraTask)
+                                    <div class="text-muted text-truncate mt-1" style="font-size: 0.71rem;" title="{{ $rawTask }}">
+                                        {{ $rawTask }}
+                                    </div>
+                                @endif
                             @endif
                         </td>
                         <!-- Wilayah Asal -->
@@ -607,14 +626,30 @@
 
                         <!-- Wilayah Tugas -->
                         <td>
-                            <div class="d-flex align-items-center gap-1.5 overflow-hidden" title="Wilayah Tugas: {{ $destLoc }}">
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5 rounded-pill flex-shrink-0" style="font-size: 0.65rem;">
-                                    <i class="bi bi-geo-alt-fill me-0.5 text-primary"></i> Tugas
-                                </span>
-                                <span class="fw-semibold text-primary text-truncate" style="font-size: 0.8rem;">
-                                    {{ $destLoc }}
-                                </span>
-                            </div>
+                            @if(empty($destLoc))
+                                @if(auth()->user()->isAdmin())
+                                    <button type="button"
+                                            class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1"
+                                            style="font-size: 0.7rem; cursor: pointer;"
+                                            onclick='openEditOfficerModal(@json($editPayload))'
+                                            title="Klik untuk mengisi Wilayah Tugas petugas">
+                                        <i class="bi bi-exclamation-triangle-fill"></i> Isi Wilayah Tugas
+                                    </button>
+                                @else
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.7rem;">
+                                        <i class="bi bi-exclamation-triangle-fill"></i> Isi Wilayah Tugas
+                                    </span>
+                                @endif
+                            @else
+                                <div class="d-flex align-items-center gap-1.5 overflow-hidden" title="Wilayah Tugas: {{ $destLoc }}">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.5 rounded-pill flex-shrink-0" style="font-size: 0.65rem;">
+                                        <i class="bi bi-geo-alt-fill me-0.5 text-primary"></i> Tugas
+                                    </span>
+                                    <span class="fw-semibold text-primary text-truncate" style="font-size: 0.8rem;">
+                                        {{ $destLoc }}
+                                    </span>
+                                </div>
+                            @endif
                         </td>
                         <td class="text-center">
                             @if($isMemberActive)
@@ -866,6 +901,7 @@
                                     <option value="{{ $officer->id }}" 
                                             data-member-type="{{ $uType }}" 
                                             data-field-role="{{ $fieldRole }}"
+                                            data-origin="{{ $officer->resolved_origin_location }}"
                                             data-district="{{ $officer->district ?? '' }}"
                                             data-village="{{ $officer->village ?? '' }}">
                                         {{ $officer->name }} ({{ $uType }} &bull; {{ $fieldRole }} &bull; {{ $officer->phone ?? $officer->username }})
@@ -937,7 +973,7 @@
                             <label class="form-label small fw-bold text-dark mb-1">
                                 <i class="bi bi-geo-alt-fill text-danger me-1"></i>WILAYAH TUGAS (OPSIONAL)
                             </label>
-                            <input type="text" name="destination_location" id="assign_destination_location" class="form-control" value="{{ $assignment->location }}" placeholder="Contoh: Kecamatan Wawo">
+                            <input type="text" name="destination_location" id="assign_destination_location" class="form-control" value="" placeholder="Contoh: Kecamatan Wawo (kosongkan jika diisi nanti)">
                             <small class="text-muted" style="font-size: 0.7rem;">Wilayah spesifik penugasan survei.</small>
                         </div>
                     </div>
@@ -1091,9 +1127,9 @@
         document.getElementById('edit_officer_notes').value = officerAssigned.progress_notes || '';
 
         const roles = Array.isArray(officerAssigned.activity_roles) ? officerAssigned.activity_roles : [];
-        const primaryRole = roles[0] || officerAssigned.activity_role || (officerAssigned.member_type === 'Organik' ? 'PML' : 'PPL');
+        const primaryRole = roles[0] || officerAssigned.activity_role || '';
         document.querySelectorAll('#editOfficerTaskModal .edit-role-checkbox').forEach(cb => {
-            cb.checked = (cb.value === primaryRole);
+            cb.checked = (primaryRole !== '' && cb.value === primaryRole);
         });
 
         const modal = new bootstrap.Modal(document.getElementById('editOfficerTaskModal'));
@@ -1150,6 +1186,12 @@
             singleContainer.classList.add('d-none');
             multiContainer.classList.remove('d-none');
             if (singleSelect) singleSelect.disabled = true;
+            const originInput = document.getElementById('assign_origin_location');
+            if (originInput) {
+                originInput.value = '';
+                originInput.readOnly = true;
+                originInput.placeholder = 'Otomatis mengikuti Wilayah Asal di Manajemen Pengguna';
+            }
             document.querySelectorAll('.assign-modal-officer-checkbox').forEach(cb => cb.disabled = false);
             btnMulti.classList.add('btn-primary', 'active');
             btnMulti.classList.remove('btn-outline-secondary');
@@ -1169,6 +1211,11 @@
         } else {
             multiContainer.classList.add('d-none');
             singleContainer.classList.remove('d-none');
+            const originInput = document.getElementById('assign_origin_location');
+            if (originInput) {
+                originInput.readOnly = false;
+                originInput.placeholder = 'Contoh: Kecamatan Lasusua';
+            }
             if (singleSelect) {
                 singleSelect.disabled = false;
                 onAssignSingleUserChanged(singleSelect);
@@ -1213,12 +1260,17 @@
 
         const originInput = document.getElementById('assign_origin_location');
         if (originInput && opt) {
-            const district = opt.getAttribute('data-district') || '';
-            const village = opt.getAttribute('data-village') || '';
-            if (district) {
-                originInput.value = district + (village ? ' (' + village + ')' : '');
+            const resolvedOrigin = opt.getAttribute('data-origin') || '';
+            if (resolvedOrigin) {
+                originInput.value = resolvedOrigin;
             } else {
-                originInput.value = (memberType === 'Organik') ? 'BPS Kolaka Utara' : 'Kolaka Utara';
+                const district = opt.getAttribute('data-district') || '';
+                const village = opt.getAttribute('data-village') || '';
+                if (district && district.toLowerCase() !== 'match') {
+                    originInput.value = district + (village ? ' (' + village + ')' : '');
+                } else {
+                    originInput.value = (memberType === 'Organik') ? 'BPS Kolaka Utara' : 'Kolaka Utara';
+                }
             }
         }
     }

@@ -133,6 +133,8 @@ class UserController extends Controller
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:20'],
             'nik' => ['nullable', 'string', 'max:32'],
+            'district' => ['nullable', 'string', 'max:255'],
+            'village' => ['nullable', 'string', 'max:255'],
             'rank' => ['nullable', 'string', 'max:100'],
             'position' => ['nullable', 'string', 'max:150'],
             'password' => ['required', 'string', 'min:6'],
@@ -152,12 +154,15 @@ class UserController extends Controller
             'status.required' => 'Status akun wajib dipilih.',
         ]);
 
+        $cleanDistrict = trim((string) ($validated['district'] ?? ''));
         $userData = [
             'name' => $validated['name'],
             'username' => strtolower($validated['username']),
             'email' => strtolower($validated['email']),
             'phone' => $validated['phone'] ?? null,
             'nik' => $validated['nik'] ?? null,
+            'district' => ($cleanDistrict !== '' && strtolower($cleanDistrict) !== 'match') ? $cleanDistrict : null,
+            'village' => !empty($validated['village']) ? trim((string) $validated['village']) : null,
             'rank' => $validated['rank'] ?? null,
             'position' => $validated['position'] ?? null,
             'password' => Hash::make($validated['password']),
@@ -207,6 +212,8 @@ class UserController extends Controller
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users')->ignore($user->id)],
             'phone' => ['nullable', 'string', 'max:20'],
             'nik' => ['nullable', 'string', 'max:32'],
+            'district' => ['nullable', 'string', 'max:255'],
+            'village' => ['nullable', 'string', 'max:255'],
             'rank' => ['nullable', 'string', 'max:100'],
             'position' => ['nullable', 'string', 'max:150'],
             'password' => ['nullable', 'string', 'min:6'],
@@ -259,6 +266,16 @@ class UserController extends Controller
             'role' => $validated['role'],
             'status' => $validated['status'],
         ];
+
+        if ($request->has('district')) {
+            $cleanDistrict = trim((string) ($validated['district'] ?? ''));
+            $updateData['district'] = ($cleanDistrict !== '' && strtolower($cleanDistrict) !== 'match') ? $cleanDistrict : null;
+        }
+
+        if ($request->has('village')) {
+            $cleanVillage = trim((string) ($validated['village'] ?? ''));
+            $updateData['village'] = $cleanVillage !== '' ? $cleanVillage : null;
+        }
 
         if (Schema::hasColumn('users', 'can_switch_role')) {
             $updateData['can_switch_role'] = $request->boolean('can_switch_role');

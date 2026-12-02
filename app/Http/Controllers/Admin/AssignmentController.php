@@ -158,13 +158,7 @@ class AssignmentController extends Controller
 
             foreach ($validated['officer_ids'] as $officerId) {
                 $selectedUser = $selectedUsers->get($officerId);
-                $memberRoles = $defaultOfficerRoles ?? AssignmentOfficer::resolveRolesForRow(
-                    null,
-                    null,
-                    null,
-                    $selectedUser?->role,
-                    $selectedUser?->position
-                );
+                $memberRoles = $defaultOfficerRoles ?? [];
 
                 $memberType = AssignmentOfficer::resolveMemberType(
                     null,
@@ -182,11 +176,11 @@ class AssignmentController extends Controller
                     ],
                     [
                         'member_type' => $memberType,
-                        'origin_location' => $selectedUser?->district ?: ($selectedUser?->role === 'pegawai' ? 'BPS Kolaka Utara' : 'Kolaka Utara'),
-                        'destination_location' => $assignment->location ?: 'Kabupaten Kolaka Utara',
-                        'specific_task' => 'Pelaksana pendataan dan verifikasi lapangan.',
+                        'origin_location' => $selectedUser?->resolved_origin_location ?? 'Kolaka Utara',
+                        'destination_location' => null,
+                        'specific_task' => null,
                         'activity_roles' => $memberRoles,
-                        'activity_role' => implode(', ', $memberRoles),
+                        'activity_role' => !empty($memberRoles) ? implode(', ', $memberRoles) : null,
                         'status' => 'pending',
                     ]
                 );
@@ -511,13 +505,7 @@ class AssignmentController extends Controller
 
                         if (!$exists) {
                             $memberUser = $bulkUsers->get($officerId);
-                            $resolvedRoles = $explicitRoles ?? AssignmentOfficer::resolveRolesForRow(
-                                null,
-                                null,
-                                $task,
-                                $memberUser?->role,
-                                $memberUser?->position
-                            );
+                            $resolvedRoles = $explicitRoles ?? [];
 
                             $memberType = AssignmentOfficer::resolveMemberType(
                                 $validated['member_type'] ?? null,
@@ -532,8 +520,10 @@ class AssignmentController extends Controller
                                 'assignment_id' => $assignment->id,
                                 'user_id' => $officerId,
                                 'member_type' => $memberType,
-                                'specific_task' => $task,
-                                'activity_role' => implode(', ', $resolvedRoles),
+                                'origin_location' => $memberUser?->resolved_origin_location ?? 'Kolaka Utara',
+                                'destination_location' => null,
+                                'specific_task' => $task ?: null,
+                                'activity_role' => !empty($resolvedRoles) ? implode(', ', $resolvedRoles) : null,
                                 'activity_roles' => $resolvedRoles,
                                 'status' => 'pending',
                             ]);
@@ -636,15 +626,18 @@ class AssignmentController extends Controller
                 continue;
             }
 
-            $roles = AssignmentOfficer::resolveRolesForRow(
-                $validated['activity_roles'] ?? null,
-                $validated['activity_role'] ?? null,
-                $specificTaskInput,
-                $user->role,
-                $user->position
-            );
+            $hasExplicitRoleInput = !empty($validated['activity_roles']) || !empty($validated['activity_role']) || $specificTaskInput !== '';
+            $roles = $hasExplicitRoleInput
+                ? AssignmentOfficer::resolveRolesForRow(
+                    $validated['activity_roles'] ?? null,
+                    $validated['activity_role'] ?? null,
+                    $specificTaskInput,
+                    $user->role,
+                    $user->position
+                )
+                : [];
 
-            $specificTask = $specificTaskInput !== '' ? $specificTaskInput : implode(', ', $roles);
+            $specificTask = $specificTaskInput !== '' ? $specificTaskInput : (!empty($roles) ? implode(', ', $roles) : null);
 
             $memberType = AssignmentOfficer::resolveMemberType(
                 $isSingleAssign ? ($validated['member_type'] ?? null) : null,
@@ -657,10 +650,9 @@ class AssignmentController extends Controller
 
             $originLoc = ($isSingleAssign && !empty($validated['origin_location']))
                 ? $validated['origin_location']
-                : ($user->district ?: ($user->role === 'pegawai' ? 'BPS Kolaka Utara' : 'Kolaka Utara'));
-            $destinationLoc = ($isSingleAssign && !empty($validated['destination_location']))
-                ? $validated['destination_location']
-                : ($assignment->location ?: 'Kabupaten Kolaka Utara');
+                : ($user->resolved_origin_location);
+            $rawDestInput = trim((string) ($validated['destination_location'] ?? ''));
+            $destinationLoc = $rawDestInput !== '' ? $rawDestInput : null;
 
             $officerRecord = AssignmentOfficer::create([
                 'assignment_id' => $assignment->id,
@@ -669,7 +661,7 @@ class AssignmentController extends Controller
                 'origin_location' => $originLoc,
                 'destination_location' => $destinationLoc,
                 'specific_task' => $specificTask,
-                'activity_role' => implode(', ', $roles),
+                'activity_role' => !empty($roles) ? implode(', ', $roles) : null,
                 'activity_roles' => $roles,
                 'status' => 'pending',
                 'progress_notes' => $validated['progress_notes'] ?? null,
@@ -699,18 +691,19 @@ class AssignmentController extends Controller
         if (count($createdRecords) === 1) {
             $singleUser = $createdRecords[0]['user'];
             $singleRecord = $createdRecords[0]['record'];
+            $singleRoleText = $singleRecord->roles_summary ?: 'Belum Pilih Role';
 
             ActivityLog::log(
                 'create',
                 'assignments',
-                "Menugaskan petugas {$singleUser->name} ({$singleRecord->roles_summary}) pada kegiatan {$assignment->title}."
+                "Menugaskan petugas {$singleUser->name} ({$singleRoleText}) pada kegiatan {$assignment->title}."
             );
 
-            return back()->with('success', "Petugas {$singleUser->name} ({$singleRecord->roles_summary}) berhasil ditugaskan!");
+            return back()->with('success', "Petugas {$singleUser->name} ({$singleRoleText}) berhasil ditugaskan!");
         }
 
         $countAdded = count($createdRecords);
-        $rolesSummary = $createdRecords[0]['record']->roles_summary;
+        $rolesSummary = $createdRecords[0]['record']->roles_summary ?: 'Belum Pilih Role';
         $skippedCount = count($alreadyAssignedIds);
         $skippedMsg = $skippedCount > 0 ? " ({$skippedCount} petugas lainnya sudah terdaftar sebelumnya)." : '';
 
@@ -1163,7 +1156,10 @@ class AssignmentController extends Controller
         $title = trim($firstRow['nama_kegiatan'] ?? '');
         $dipa = trim($firstRow['pembebanan_anggaran'] ?? '');
 
-        $districts = array_values(array_unique(array_filter(array_map(fn($r) => trim($r['wilayah_tugas'] ?? ($r['wilayah_asal'] ?? '')), $parsedRows))));
+        $districts = array_values(array_unique(array_filter(array_map(
+            fn($r) => trim($r['wilayah_tugas'] ?? '') ?: trim($r['wilayah_asal'] ?? ''),
+            $parsedRows
+        ))));
         $location = !empty($districts)
             ? 'Kecamatan ' . implode(', ', array_slice($districts, 0, 4)) . (count($districts) > 4 ? ' dll' : '')
             : 'Kabupaten Kolaka Utara';
@@ -1258,7 +1254,8 @@ class AssignmentController extends Controller
             $idSobat = trim((string) ($row['id_sobat'] ?? ''));
             $statusRaw = trim($row['status'] ?? '');
             $roleRaw = trim($row['role'] ?? '');
-            $penugasan = $roleRaw ?: (trim($row['penugasan'] ?? '') ?: 'PPL');
+            $penugasanRaw = trim($row['penugasan'] ?? '');
+            $roleInput = $roleRaw ?: $penugasanRaw;
             $wilayahAsal = trim($row['wilayah_asal'] ?? '');
             $wilayahTugas = trim($row['wilayah_tugas'] ?? '');
             $wilayah = $wilayahTugas ?: ($wilayahAsal ?: 'Lasusua');
@@ -1303,11 +1300,11 @@ class AssignmentController extends Controller
                 $isOrganik = false;
                 if (!empty($statusRaw)) {
                     $isOrganik = (AssignmentOfficer::canonicalizeMemberType($statusRaw) === AssignmentOfficer::TYPE_ORGANIK);
-                } else {
+                } elseif (!empty($roleInput)) {
                     $isOrganik = (
-                        stripos($penugasan, 'pml') !== false ||
-                        stripos($penugasan, 'pengawas') !== false ||
-                        stripos($penugasan, 'pemeriksa') !== false
+                        stripos($roleInput, 'pml') !== false ||
+                        stripos($roleInput, 'pengawas') !== false ||
+                        stripos($roleInput, 'pemeriksa') !== false
                     );
                 }
 
@@ -1319,7 +1316,7 @@ class AssignmentController extends Controller
                     'password' => Hash::make('bps7408'),
                     'role' => $isOrganik ? 'pegawai' : 'petugas',
                     'status' => 'active',
-                    'district' => $wilayahAsal ?: $wilayah,
+                    'district' => $wilayahAsal ?: ($wilayahTugas ?: null),
                     'gender' => $genderVal,
                 ]);
                 $createdOfficers++;
@@ -1329,25 +1326,27 @@ class AssignmentController extends Controller
             if ($officer) {
                 $canonicalType = AssignmentOfficer::canonicalizeMemberType($statusRaw);
 
-                $resolvedRoles = AssignmentOfficer::resolveRolesForRow(
-                    !empty($roleRaw) ? [$roleRaw] : null,
-                    $roleRaw ?: null,
-                    $penugasan,
-                    $officer->role,
-                    $officer->position
-                );
-                $rolesString = implode(', ', $resolvedRoles);
+                $resolvedRoles = $roleInput !== ''
+                    ? AssignmentOfficer::resolveRolesForRow(
+                        !empty($roleRaw) ? [$roleRaw] : null,
+                        $roleRaw ?: null,
+                        $penugasanRaw,
+                        $officer->role,
+                        $officer->position
+                    )
+                    : [];
+                $rolesString = !empty($resolvedRoles) ? implode(', ', $resolvedRoles) : null;
                 $memberType = $canonicalType ?? AssignmentOfficer::resolveMemberType(
                     null,
-                    $penugasan,
+                    $roleInput !== '' ? $roleInput : null,
                     $resolvedRoles,
                     $officer->role,
                     $officer->position,
                     $officer->nik
                 );
 
-                $resolvedOrigin = $wilayahAsal ?: ($officer->district ?: ($memberType === AssignmentOfficer::TYPE_ORGANIK ? 'BPS Kolaka Utara' : $wilayah));
-                $resolvedDestination = $wilayahTugas ?: ($wilayahAsal ?: 'Lasusua');
+                $resolvedOrigin = $wilayahAsal ?: $officer->resolved_origin_location;
+                $resolvedDestination = $wilayahTugas !== '' ? $wilayahTugas : null;
 
                 $link = AssignmentOfficer::firstOrCreate(
                     [
@@ -1358,7 +1357,7 @@ class AssignmentController extends Controller
                         'member_type' => $memberType,
                         'origin_location' => $resolvedOrigin,
                         'destination_location' => $resolvedDestination,
-                        'specific_task' => $penugasan,
+                        'specific_task' => $roleInput !== '' ? $roleInput : null,
                         'activity_role' => $rolesString,
                         'activity_roles' => $resolvedRoles,
                         'status' => 'pending',
@@ -1377,10 +1376,10 @@ class AssignmentController extends Controller
                     if (!empty($wilayahTugas)) {
                         $updates['destination_location'] = $wilayahTugas;
                     }
-                    if (!empty($roleRaw) || empty($link->activity_roles) || ($link->activity_role === 'PCL' && $resolvedRoles !== ['PCL'])) {
+                    if ($roleInput !== '' && (!empty($roleRaw) || empty($link->activity_roles) || ($link->activity_role === 'PCL' && $resolvedRoles !== ['PCL']))) {
                         $updates['activity_role'] = $rolesString;
                         $updates['activity_roles'] = $resolvedRoles;
-                        $updates['specific_task'] = $penugasan;
+                        $updates['specific_task'] = $roleInput;
                     }
                     if (!empty($updates)) {
                         $link->update($updates);

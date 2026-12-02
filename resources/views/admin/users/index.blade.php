@@ -303,10 +303,22 @@
             display: none !important;
         }
 
-        /* ROW 3: Kontak */
+        /* ROW 3: Kontak & Wilayah Asal */
+        .bento-table td[data-label="Wilayah Asal"] {
+            grid-column: 1 / 3 !important;
+            padding: 0.3rem 0.65rem !important;
+            background: #f0f9ff !important;
+            border: 1px solid #e0f2fe !important;
+            border-radius: 8px !important;
+            text-align: left !important;
+            width: 100% !important;
+            font-size: 0.78rem !important;
+        }
+        .bento-table td[data-label="Wilayah Asal"]::before {
+            display: none !important;
+        }
         .bento-table td[data-label="Kontak"] {
             grid-column: 1 / 3 !important;
-            grid-row: 3 / 4 !important;
             padding: 0.45rem 0.65rem !important;
             background: #f8fafc !important;
             border: 1px solid #f1f5f9 !important;
@@ -487,12 +499,13 @@
                     <th style="width: 38px;" class="text-center">
                         <input type="checkbox" id="selectAllUsersCheckbox" class="form-check-input" onchange="toggleSelectAllUsers(this)" title="Pilih Semua Pengguna di Halaman Ini">
                     </th>
-                    <th style="width: 24%;">PENGGUNA</th>
-                    <th style="width: 14%;">STATUS</th>
-                    <th style="width: 20%;">KONTAK</th>
-                    <th class="text-center" style="width: 11%;">STATUS AKUN</th>
-                    <th style="width: 10%;">TERDAFTAR</th>
-                    <th class="text-end pe-3" style="width: 18%;">AKSI</th>
+                    <th style="width: 22%;">PENGGUNA</th>
+                    <th style="width: 12%;">STATUS</th>
+                    <th style="width: 15%;">WILAYAH ASAL</th>
+                    <th style="width: 18%;">KONTAK</th>
+                    <th class="text-center" style="width: 10%;">STATUS AKUN</th>
+                    <th style="width: 9%;">TERDAFTAR</th>
+                    <th class="text-end pe-3" style="width: 14%;">AKSI</th>
                 </tr>
             </thead>
             <tbody>
@@ -531,11 +544,7 @@
                                                 <i class="bi bi-person-vcard me-0.5"></i>SOBAT: {{ $user->sobat_id }}
                                             </span>
                                         @endif
-                                        @if($user->district)
-                                            <span class="badge bg-light text-primary border px-1.5 py-0.5" style="font-size: 0.65rem;" title="Wilayah: {{ $user->district }} @if($user->village) - {{ $user->village }} @endif">
-                                                <i class="bi bi-geo-alt me-0.5"></i>{{ $user->district }}
-                                            </span>
-                                        @elseif($user->nik)
+                                        @if($user->nik)
                                             <span class="badge bg-light text-secondary border font-monospace px-1 py-0.2" style="font-size: 0.65rem;">
                                                 NIK: {{ $user->nik }}
                                             </span>
@@ -589,6 +598,25 @@
                                     @endif
                                 </div>
                             </div>
+                        </td>
+
+                        <!-- Wilayah Asal -->
+                        <td data-label="Wilayah Asal">
+                            @php
+                                $originText = $user->resolved_origin_location;
+                                $hasExplicitOrigin = !empty($user->district) && strtolower(trim((string) $user->district)) !== 'match';
+                            @endphp
+                            <div class="d-flex align-items-center gap-1.5" style="font-size: 0.78rem;">
+                                <i class="bi {{ ($user->role === 'pegawai' || $user->role === 'admin') ? 'bi-building text-primary' : 'bi-geo-alt-fill text-danger' }} flex-shrink-0"></i>
+                                <span class="fw-semibold text-dark text-truncate" title="{{ $originText }}">
+                                    {{ $originText }}
+                                </span>
+                            </div>
+                            @if(!$hasExplicitOrigin)
+                                <div class="text-muted" style="font-size: 0.66rem;">Default akun</div>
+                            @elseif($user->village)
+                                <div class="text-muted text-truncate" style="font-size: 0.68rem;">Desa/Kel. {{ $user->village }}</div>
+                            @endif
                         </td>
 
                         <!-- Kontak -->
@@ -729,7 +757,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="7" class="text-center py-5 text-muted">
+                        <td colspan="8" class="text-center py-5 text-muted">
                             <i class="bi bi-person-x fs-1 text-secondary opacity-50 mb-2 d-block"></i>
                             <div class="fw-semibold">Tidak ada pengguna ditemukan.</div>
                             <div class="small">Coba ubah kata kunci pencarian atau filter yang dipilih.</div>
@@ -1029,6 +1057,14 @@
                         </div>
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary">
+                            <i class="bi bi-geo-alt-fill text-danger me-1"></i>WILAYAH ASAL (KECAMATAN / KANTOR)
+                        </label>
+                        <input type="text" name="district" class="form-control" value="{{ old('district') }}" placeholder="Contoh: Lasusua, Pakue, atau BPS Kolaka Utara">
+                        <small class="text-muted" style="font-size: 0.72rem;">Otomatis menjadi Wilayah Asal saat petugas ditambahkan ke kegiatan Survei &amp; Sensus.</small>
+                    </div>
+
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold text-secondary">KATA SANDI AWAL <span class="text-danger">*</span></label>
@@ -1134,6 +1170,14 @@
                             <label class="form-label small fw-semibold text-secondary">JABATAN</label>
                             <input type="text" id="edit_position" name="position" class="form-control" placeholder="Mitra BPS Kabupaten Kolaka Utara">
                         </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary">
+                            <i class="bi bi-geo-alt-fill text-danger me-1"></i>WILAYAH ASAL (KECAMATAN / KANTOR)
+                        </label>
+                        <input type="text" id="edit_district" name="district" class="form-control" placeholder="Contoh: Lasusua, Pakue, atau BPS Kolaka Utara">
+                        <small class="text-muted" style="font-size: 0.72rem;">Digunakan sebagai Wilayah Asal saat ditambahkan secara manual di Survei &amp; Sensus.</small>
                     </div>
 
                     <div class="row g-3 mb-3">
@@ -1387,6 +1431,8 @@
         document.getElementById('edit_nik').value = user.nik || '';
         document.getElementById('edit_rank').value = user.rank || '';
         document.getElementById('edit_position').value = user.position || '';
+        const cleanDistrict = (user.district && user.district.toLowerCase() !== 'match') ? user.district : '';
+        document.getElementById('edit_district').value = cleanDistrict;
 
         const isMaster = Boolean(user.is_master_admin || user.username === 'admin');
         const roleSelect = document.getElementById('edit_role');

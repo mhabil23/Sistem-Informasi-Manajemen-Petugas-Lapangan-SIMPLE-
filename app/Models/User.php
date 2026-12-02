@@ -214,6 +214,29 @@ class User extends Authenticatable
         return $this->status === 'active';
     }
 
+    /**
+     * Resolve clean Wilayah Asal (origin location) from User profile.
+     */
+    public function getResolvedOriginLocationAttribute(): string
+    {
+        $district = trim((string) $this->district);
+        if ($district !== '' && strtolower($district) !== 'match') {
+            $village = trim((string) $this->village);
+            return $district . ($village !== '' ? ' (' . $village . ')' : '');
+        }
+
+        if (in_array($this->role, ['pegawai', 'admin'], true)) {
+            return 'BPS Kolaka Utara';
+        }
+
+        $address = trim((string) $this->address);
+        if ($address !== '') {
+            return $address;
+        }
+
+        return 'Kolaka Utara';
+    }
+
     // Relationships
     public function createdAssignments(): HasMany
     {

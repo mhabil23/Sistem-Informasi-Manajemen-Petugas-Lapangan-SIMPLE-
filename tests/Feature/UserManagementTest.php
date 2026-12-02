@@ -216,5 +216,55 @@ class UserManagementTest extends TestCase
         $this->assertTrue($pegawai1->fresh()->can_switch_role);
         $this->assertFalse($pegawai2->fresh()->can_switch_role);
     }
+
+    public function test_admin_can_manage_wilayah_asal_in_user_management(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+
+        // 1. Create user with district (Wilayah Asal)
+        $createRes = $this->actingAs($admin)->post(route('admin.users.store'), [
+            'name' => 'Petugas Pakue',
+            'username' => 'petugas_pakue',
+            'email' => 'pakue@simple.go.id',
+            'district' => 'Pakue Tengah',
+            'password' => 'secret123',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+        $createRes->assertRedirect(route('admin.users.index'));
+        $this->assertDatabaseHas('users', [
+            'username' => 'petugas_pakue',
+            'district' => 'Pakue Tengah',
+        ]);
+
+        $created = User::where('username', 'petugas_pakue')->firstOrFail();
+
+        // 2. Check Wilayah Asal column renders on User Management page
+        $indexRes = $this->actingAs($admin)->get(route('admin.users.index', ['search' => 'petugas_pakue']));
+        $indexRes->assertOk();
+        $indexRes->assertSee('WILAYAH ASAL');
+        $indexRes->assertSee('Pakue Tengah');
+
+        // 3. Update user's district & ensure 'match' string resolves cleanly
+        $updateRes = $this->actingAs($admin)->put(route('admin.users.update', $created), [
+            'name' => 'Petugas Pakue Updated',
+            'username' => 'petugas_pakue',
+            'email' => 'pakue@simple.go.id',
+            'district' => 'Kecamatan Batu Putih',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+        $updateRes->assertRedirect(route('admin.users.index'));
+        $this->assertEquals('Kecamatan Batu Putih', $created->fresh()->district);
+        $this->assertEquals('Kecamatan Batu Putih', $created->fresh()->resolved_origin_location);
+
+        // Fallback if district in DB was polluted with 'match'
+        $pegawaiMatch = User::factory()->create([
+            'username' => 'pegawai_match_test',
+            'role' => 'pegawai',
+            'district' => 'match',
+        ]);
+        $this->assertEquals('BPS Kolaka Utara', $pegawaiMatch->resolved_origin_location);
+    }
 }
 

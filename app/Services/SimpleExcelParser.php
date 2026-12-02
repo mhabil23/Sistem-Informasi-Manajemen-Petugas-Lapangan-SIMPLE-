@@ -385,20 +385,12 @@ class SimpleExcelParser
                 }
             }
 
-            // Synchronize role and penugasan
+            // Synchronize role and penugasan only when provided
             if (empty($entry['role']) && !empty($entry['penugasan'])) {
                 $entry['role'] = $entry['penugasan'];
             }
             if (empty($entry['penugasan']) && !empty($entry['role'])) {
                 $entry['penugasan'] = $entry['role'];
-            }
-            if (empty($entry['penugasan'])) {
-                $entry['penugasan'] = 'Petugas Pendataan Lapangan';
-            }
-
-            // Fallback for wilayah
-            if (empty($entry['wilayah_tugas']) && !empty($entry['wilayah_asal'])) {
-                $entry['wilayah_tugas'] = $entry['wilayah_asal'];
             }
 
             // Only add if at least nama_kegiatan OR nama_petugas OR nama_sampel is not empty

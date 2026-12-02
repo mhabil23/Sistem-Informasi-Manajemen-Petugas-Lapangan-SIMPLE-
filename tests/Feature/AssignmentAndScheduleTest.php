@@ -1220,4 +1220,95 @@ class AssignmentAndScheduleTest extends TestCase
         $this->assertEquals('BPS Kolaka Utara', $organikLink->origin_location);
         $this->assertEquals('Tolala', $organikLink->destination_location);
     }
+
+    public function test_manual_assignment_generates_wilayah_asal_from_user_management(): void
+    {
+        $admin = User::where('role', 'admin')->first();
+        $mitraPakue = User::factory()->create([
+            'name' => 'Mitra Asal Pakue',
+            'username' => 'mitra_asal_pakue',
+            'role' => 'petugas',
+            'district' => 'Pakue Utara',
+            'status' => 'active',
+        ]);
+        $organikBps = User::factory()->create([
+            'name' => 'Pegawai Asal BPS',
+            'username' => 'pegawai_asal_bps',
+            'role' => 'pegawai',
+            'district' => 'BPS Kolaka Utara',
+            'status' => 'active',
+        ]);
+
+        // 1. Create assignment manually with selected officers
+        $storeRes = $this->actingAs($admin)->post(route('admin.assignments.store'), [
+            'title' => 'Survei Uji Wilayah Asal Otomatis',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-10',
+            'status' => 'ongoing',
+            'officer_ids' => [$mitraPakue->id],
+        ]);
+        $assignment = Assignment::where('title', 'Survei Uji Wilayah Asal Otomatis')->firstOrFail();
+        $storeRes->assertRedirect(route('admin.assignments.show', $assignment));
+
+        $this->assertDatabaseHas('assignment_officers', [
+            'assignment_id' => $assignment->id,
+            'user_id' => $mitraPakue->id,
+            'origin_location' => 'Pakue Utara',
+            'destination_location' => null,
+            'activity_role' => null,
+        ]);
+
+        // Detail page should display 'Pilih Role' and 'Isi Wilayah Tugas' prompts for manual checkbox entry
+        $showRes = $this->actingAs($admin)->get(route('admin.assignments.show', $assignment));
+        $showRes->assertOk();
+        $showRes->assertSee('Pakue Utara');
+        $showRes->assertSee('Pilih Role');
+        $showRes->assertSee('Isi Wilayah Tugas');
+
+        // 2. Assign additional officer via Detail page (multi/manual without typing origin or destination)
+        $assignRes = $this->actingAs($admin)->post(route('admin.assignments.officers.assign', $assignment), [
+            'user_ids' => [$organikBps->id],
+            'activity_roles' => ['PML'],
+        ]);
+        $assignRes->assertRedirect();
+
+        $this->assertDatabaseHas('assignment_officers', [
+            'assignment_id' => $assignment->id,
+            'user_id' => $organikBps->id,
+            'origin_location' => 'BPS Kolaka Utara',
+            'destination_location' => null,
+        ]);
+
+        // 3. Process Excel row where Role and Wilayah Tugas are empty
+        $controller = app(\App\Http\Controllers\Admin\AssignmentController::class);
+        $excelUser = User::factory()->create([
+            'name' => 'Petugas Excel Kosong',
+            'username' => 'petugas_excel_kosong',
+            'role' => 'petugas',
+            'district' => 'Lasusua',
+            'status' => 'active',
+        ]);
+        $controller->processParsedRowsForAssignment($assignment, [
+            [
+                'nama_petugas' => 'Petugas Excel Kosong',
+                'status' => 'Mitra',
+                'role' => '',
+                'penugasan' => '',
+                'wilayah_asal' => '',
+                'wilayah_tugas' => '',
+                'nama_kegiatan' => $assignment->title,
+                'pembebanan_anggaran' => '',
+                'nama_sampel' => '',
+                'id_sobat' => '',
+                'jenis_kelamin' => '',
+            ],
+        ]);
+        $this->assertDatabaseHas('assignment_officers', [
+            'assignment_id' => $assignment->id,
+            'user_id' => $excelUser->id,
+            'origin_location' => 'Lasusua',
+            'destination_location' => null,
+            'activity_role' => null,
+        ]);
+    }
 }
