@@ -313,7 +313,7 @@
                         <span class="text-muted">1. DIPA:</span> <strong>{{ $assignment->basis_dipa ?? '-' }}</strong>
                     </div>
                     <div class="small text-dark">
-                        <span class="text-muted">2. Surat Tugas:</span> <strong>{{ $assignment->basis_st ?: ($assignment->st_number ?? '-') }}</strong>
+                        <span class="text-muted">2. Surat Keputusan:</span> <strong>{{ $assignment->basis_st ?: ($assignment->st_number ?? '-') }}</strong>
                     </div>
                 </div>
             @endif

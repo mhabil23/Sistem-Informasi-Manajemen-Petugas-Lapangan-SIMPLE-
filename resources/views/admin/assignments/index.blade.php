@@ -412,12 +412,11 @@
                             <input type="checkbox" id="selectAllAssignmentsCheckbox" class="form-check-input" onchange="toggleSelectAllAssignments(this)" title="Pilih Semua Kegiatan di Halaman Ini">
                         </th>
                     @endif
-                    <th style="width: 21%;"><i class="bi bi-journal-text me-1 text-muted"></i> Kegiatan</th>
-                    <th style="width: 15%;"><i class="bi bi-calendar3 me-1 text-muted"></i> Periode</th>
-                    <th style="width: 12%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Wilayah</th>
-                    <th class="text-center" style="width: 7%;"><i class="bi bi-people-fill me-1 text-primary"></i> Petugas</th>
-                    <th class="text-center" style="width: 9%;"><i class="bi bi-pie-chart-fill me-1 text-success"></i> Sampel</th>
-                    <th class="text-center" style="width: 15%;"><i class="bi bi-activity me-1 text-warning"></i> Status Tampil</th>
+                    <th style="width: 25%;"><i class="bi bi-journal-text me-1 text-muted"></i> Kegiatan</th>
+                    <th style="width: 16%;"><i class="bi bi-calendar3 me-1 text-muted"></i> Periode</th>
+                    <th style="width: 14%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Wilayah</th>
+                    <th class="text-center" style="width: 9%;"><i class="bi bi-people-fill me-1 text-primary"></i> Petugas</th>
+                    <th class="text-center" style="width: 16%;"><i class="bi bi-activity me-1 text-warning"></i> Status Tampil</th>
                     <th class="text-end pe-3" style="width: 17%;">Aksi</th>
                 </tr>
             </thead>
@@ -463,19 +462,6 @@
                             <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-0.5 rounded-pill text-truncate" style="font-size: 0.7rem;">
                                 <i class="bi bi-people-fill me-0.5"></i> {{ $item->officers_count }}
                             </span>
-                        </td>
-                        <td class="text-center">
-                            <span class="badge bg-light text-dark border px-1.5 py-0.5 rounded-pill font-monospace" style="font-size: 0.68rem;">
-                                {{ $item->respondents_count }}@if($item->target_respondents > 0)<span class="text-muted">/{{ number_format($item->target_respondents) }}</span>@endif
-                            </span>
-                            @if($item->target_respondents > 0)
-                                @php
-                                    $pct = round(($item->respondents_count / $item->target_respondents) * 100);
-                                @endphp
-                                <div class="progress mt-1 mx-auto" style="height: 4px; width: 48px; border-radius: 999px;" title="{{ $pct }}% dari target {{ number_format($item->target_respondents) }} responden">
-                                    <div class="progress-bar {{ $pct >= 100 ? 'bg-success' : ($pct >= 50 ? 'bg-primary' : 'bg-warning') }}" style="width: {{ min(100, $pct) }}%;"></div>
-                                </div>
-                            @endif
                         </td>
                         <td class="text-center">
                             @php
@@ -550,7 +536,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ auth()->user()->isAdmin() ? 8 : 7 }}" class="text-center py-5 text-muted">
+                        <td colspan="{{ auth()->user()->canAccessMonitoring() ? 7 : 6 }}" class="text-center py-5 text-muted">
                             <i class="bi bi-calendar-x display-5 text-secondary opacity-50 d-block mb-2"></i>
                             <div class="fw-bold text-dark">Belum ada kegiatan ditemukan.</div>
                             <div class="small">Klik tombol "Buat Kegiatan Baru" untuk memulai alokasi penugasan.</div>
@@ -623,7 +609,7 @@
                                         </button>
                                     </div>
                                     <div class="form-text text-muted" style="font-size: 0.71rem; line-height: 1.4;">
-                                        <i class="bi bi-info-circle-fill text-success me-1"></i>Pilih file Excel (<code>.xlsx</code> / <code>.csv</code>) untuk membaca data penugasan. Template telah memuat kolom <strong>Status, Role, Wilayah Asal, &amp; Wilayah Tugas</strong> yang langsung terpetakan ke tabel detail kegiatan.
+                                        <i class="bi bi-info-circle-fill text-success me-1"></i>Pilih file Excel (<code>.xlsx</code> / <code>.csv</code>) berisi kolom <strong>NO, Nama Petugas, NIK/NIP, Role, Wilayah Tugas, &amp; Nama Kegiatan</strong>. <strong>Wilayah Asal</strong> &amp; status petugas otomatis ditarik dari Manajemen Pengguna.
                                     </div>
 
                                     <!-- Indicator Loading -->
@@ -766,7 +752,7 @@
                             <i class="bi bi-file-earmark-excel fs-3 text-success"></i>
                             <div>
                                 <div class="fw-bold text-dark" style="font-size: 0.85rem;">Gunakan Format Template Resmi (Kolom Kosong Siap Diisi)</div>
-                                <div class="text-muted small" style="font-size: 0.75rem;">Template memuat kolom: Nama Petugas, Status, Role, Wilayah Asal, Wilayah Tugas, Nama Kegiatan, DIPA, &amp; Sampel Responden.</div>
+                                <div class="text-muted small" style="font-size: 0.75rem;">Template memuat kolom: NO, Nama Petugas, NIK/NIP, Role, Wilayah Tugas, &amp; Nama Kegiatan (Wilayah Asal otomatis ditarik dari Manajemen Pengguna).</div>
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-1.5 shrink-0">
@@ -1288,7 +1274,11 @@
             // 3. Display informative success feedback
             let summaryMsg = '';
             if (data.title && data.title.trim() !== '') {
-                summaryMsg = `Kegiatan <strong>"${data.title}"</strong> terdeteksi dengan <strong>${data.total_samples} sampel responden</strong> dan <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong>. Kolom form berhasil diisi otomatis!`;
+                if (data.total_samples && data.total_samples > 0) {
+                    summaryMsg = `Kegiatan <strong>"${data.title}"</strong> terdeteksi dengan <strong>${data.total_samples} sampel responden</strong> dan <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong>. Kolom form berhasil diisi otomatis!`;
+                } else {
+                    summaryMsg = `Kegiatan <strong>"${data.title}"</strong> terdeteksi dengan <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong>. Kolom form berhasil diisi otomatis!`;
+                }
             } else {
                 summaryMsg = `Berhasil membaca <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong> dari berkas Excel. Wilayah tugas berhasil diisi otomatis!`;
             }

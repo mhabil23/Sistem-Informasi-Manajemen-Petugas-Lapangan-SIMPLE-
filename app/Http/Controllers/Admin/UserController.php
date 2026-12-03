@@ -716,31 +716,14 @@ class UserController extends Controller
             ], 422);
         }
 
-        // Cache existing users in memory for instant matching
-        $existingBySobat = User::whereNotNull('sobat_id')
-            ->where('sobat_id', '!=', '')
-            ->get()
-            ->keyBy('sobat_id');
-
-        $existingByEmail = User::whereNotNull('email')
-            ->where('email', '!=', '')
-            ->get()
-            ->keyBy(fn ($u) => strtolower($u->email));
+        $lookups = $this->buildExistingUserLookups();
 
         $previewList = [];
         $newCount = 0;
         $existingCount = 0;
 
         foreach ($parsedMitra as $idx => $row) {
-            $sobatId = $row['sobat_id'] ?: null;
-            $email = $row['email'] ?: null;
-
-            $matchedUser = null;
-            if ($sobatId && isset($existingBySobat[$sobatId])) {
-                $matchedUser = $existingBySobat[$sobatId];
-            } elseif ($email && isset($existingByEmail[strtolower($email)])) {
-                $matchedUser = $existingByEmail[strtolower($email)];
-            }
+            $matchedUser = $this->findExistingUserForMitraRow($row, $lookups);
 
             $isExisting = $matchedUser !== null;
             if ($isExisting) {
@@ -820,19 +803,11 @@ class UserController extends Controller
             return back()->with('error', 'Tidak ada data mitra yang dipilih atau valid untuk diimpor.');
         }
 
-        // Cache existing users in memory for instant matching without N+1 queries
-        $existingBySobat = User::whereNotNull('sobat_id')
-            ->where('sobat_id', '!=', '')
-            ->get()
-            ->keyBy('sobat_id');
-
-        $existingByEmail = User::whereNotNull('email')
-            ->where('email', '!=', '')
-            ->get()
-            ->keyBy(fn ($u) => strtolower($u->email));
-
-        $existingByUsername = User::all()
-            ->keyBy(fn ($u) => strtolower($u->username));
+        $lookups = $this->buildExistingUserLookups();
+        $existingBySobat = $lookups['bySobat'];
+        $existingByEmail = $lookups['byEmail'];
+        $existingByNik = $lookups['byNik'];
+        $existingByUsername = $lookups['byUsername'];
 
         $createdCount = 0;
         $updatedCount = 0;
@@ -853,16 +828,15 @@ class UserController extends Controller
                 $position = $row['position'] ?: 'Mitra Pendataan';
                 $nik = $row['nik'] ?: null;
 
-                // 1. Check existing user by SOBAT ID or Email
-                $user = null;
-                if ($sobatId && isset($existingBySobat[$sobatId])) {
-                    $user = $existingBySobat[$sobatId];
-                } elseif ($email && isset($existingByEmail[strtolower($email)])) {
-                    $user = $existingByEmail[strtolower($email)];
-                }
+                // 1. Check existing user by SOBAT ID, Email, or NIK/NIP
+                $user = $this->findExistingUserForMitraRow($row, [
+                    'bySobat' => $existingBySobat,
+                    'byEmail' => $existingByEmail,
+                    'byNik' => $existingByNik,
+                ]);
 
                 if ($user) {
-                    // Update existing mitra
+                    // Update existing user
                     $updateData = [
                         'name' => $name,
                         'phone' => $phone ?: $user->phone,
@@ -880,8 +854,9 @@ class UserController extends Controller
                         $updateData['sobat_id'] = $sobatId;
                         $existingBySobat[$sobatId] = $user;
                     }
-                    if ($nik && empty($user->nik)) {
+                    if ($nik) {
                         $updateData['nik'] = $nik;
+                        $existingByNik[strtolower(trim($nik))] = $user;
                     }
 
                     $user->update($updateData);
@@ -941,6 +916,9 @@ class UserController extends Controller
                     if ($newUser->sobat_id) {
                         $existingBySobat[$newUser->sobat_id] = $newUser;
                     }
+                    if ($newUser->nik) {
+                        $existingByNik[strtolower(trim($newUser->nik))] = $newUser;
+                    }
                     $existingByEmail[strtolower($newUser->email)] = $newUser;
                     $existingByUsername[strtolower($newUser->username)] = $newUser;
                     $createdCount++;
@@ -964,39 +942,30 @@ class UserController extends Controller
     }
 
     /**
-     * Download format template spreadsheet (.csv) untuk import daftar mitra.
+     * Download format template spreadsheet (.xlsx / .csv) untuk import daftar mitra & NIK/NIP.
      */
     public function downloadMitraTemplate(Request $request)
     {
-        $headers = [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename=Template_Daftar_Mitra_SIMPEL.csv',
+        $headersList = [
+            'SOBAT ID',
+            'Nama Lengkap',
+            'NIK / NIP',
+            'Email',
+            'No Telp',
+            'Posisi',
+            'Alamat Kecamatan',
+            'Alamat Desa/Kel',
+            'Alamat Detail',
+            'Jenis Kelamin',
+            'Tempat, Tanggal Lahir',
+            'Pendidikan',
         ];
 
-        return response()->stream(function () {
-            $handle = fopen('php://output', 'w');
-            // Write UTF-8 BOM so Excel opens properly
-            fwrite($handle, "\xEF\xBB\xBF");
-
-            // Header columns
-            fputcsv($handle, [
-                'SOBAT ID',
-                'Nama Lengkap',
-                'Email',
-                'No Telp',
-                'Posisi',
-                'Alamat Kecamatan',
-                'Alamat Desa/Kel',
-                'Alamat Detail',
-                'Jenis Kelamin',
-                'Tempat, Tanggal Lahir',
-                'Pendidikan',
-            ]);
-
-            // Sample rows
-            fputcsv($handle, [
+        $sampleRows = [
+            [
                 '740822020003',
                 'Ahmad Fauzi',
+                '7408012301930001',
                 'ahmadfauziliwang@gmail.com',
                 '082188167081',
                 'Mitra Pendataan',
@@ -1006,11 +975,11 @@ class UserController extends Controller
                 'Laki-Laki',
                 'JENEPONTO, 23 Januari 1993',
                 'Tamat SMA/Sederajat',
-            ]);
-
-            fputcsv($handle, [
+            ],
+            [
                 '740822020017',
                 'Marjainah',
+                '199010152015032001',
                 'marjaina@gmail.com',
                 '082393703204',
                 'Mitra Pendataan',
@@ -1020,10 +989,77 @@ class UserController extends Controller
                 'Perempuan',
                 'KOLAKA UTARA, 15 Oktober 1990',
                 'Tamat SMA/Sederajat',
-            ]);
+            ],
+        ];
 
+        if ($request->query('format') === 'xlsx') {
+            $tmpPath = tempnam(sys_get_temp_dir(), 'tpl_mitra_') . '.xlsx';
+            $colWidths = [16, 26, 22, 28, 16, 20, 20, 20, 28, 15, 28, 22];
+            $this->excelParser->createSimpleXlsx($tmpPath, $headersList, $sampleRows, 'Template Pengguna', $colWidths);
+
+            return response()->stream(function () use ($tmpPath) {
+                readfile($tmpPath);
+                @unlink($tmpPath);
+            }, 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename=Template_Daftar_Mitra_SIMPEL.xlsx',
+            ]);
+        }
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename=Template_Daftar_Mitra_SIMPEL.csv',
+        ];
+
+        return response()->stream(function () use ($headersList, $sampleRows) {
+            $handle = fopen('php://output', 'w');
+            // Write UTF-8 BOM so Excel opens properly
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, $headersList);
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
             fclose($handle);
         }, 200, $headers);
+    }
+
+    private function buildExistingUserLookups(): array
+    {
+        return [
+            'bySobat' => User::whereNotNull('sobat_id')
+                ->where('sobat_id', '!=', '')
+                ->get()
+                ->keyBy('sobat_id'),
+            'byEmail' => User::whereNotNull('email')
+                ->where('email', '!=', '')
+                ->get()
+                ->keyBy(fn ($u) => strtolower($u->email)),
+            'byNik' => User::whereNotNull('nik')
+                ->where('nik', '!=', '')
+                ->get()
+                ->keyBy(fn ($u) => strtolower(trim((string) $u->nik))),
+            'byUsername' => User::all()
+                ->keyBy(fn ($u) => strtolower($u->username)),
+        ];
+    }
+
+    private function findExistingUserForMitraRow(array $row, array $lookups): ?User
+    {
+        $sobatId = $row['sobat_id'] ?: null;
+        $email = $row['email'] ?: null;
+        $nik = !empty($row['nik']) ? strtolower(trim((string) $row['nik'])) : null;
+
+        if ($sobatId && isset($lookups['bySobat'][$sobatId])) {
+            return $lookups['bySobat'][$sobatId];
+        }
+        if ($email && isset($lookups['byEmail'][strtolower($email)])) {
+            return $lookups['byEmail'][strtolower($email)];
+        }
+        if ($nik && isset($lookups['byNik'][$nik])) {
+            return $lookups['byNik'][$nik];
+        }
+
+        return null;
     }
 }
 

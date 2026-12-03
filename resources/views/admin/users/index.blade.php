@@ -499,13 +499,14 @@
                     <th style="width: 38px;" class="text-center">
                         <input type="checkbox" id="selectAllUsersCheckbox" class="form-check-input" onchange="toggleSelectAllUsers(this)" title="Pilih Semua Pengguna di Halaman Ini">
                     </th>
-                    <th style="width: 22%;">PENGGUNA</th>
-                    <th style="width: 12%;">STATUS</th>
-                    <th style="width: 15%;">WILAYAH ASAL</th>
-                    <th style="width: 18%;">KONTAK</th>
-                    <th class="text-center" style="width: 10%;">STATUS AKUN</th>
-                    <th style="width: 9%;">TERDAFTAR</th>
-                    <th class="text-end pe-3" style="width: 14%;">AKSI</th>
+                    <th style="width: 19%;">PENGGUNA</th>
+                    <th style="width: 13%;">NIK / NIP</th>
+                    <th style="width: 11%;">STATUS</th>
+                    <th style="width: 13%;">WILAYAH ASAL</th>
+                    <th style="width: 16%;">KONTAK</th>
+                    <th class="text-center" style="width: 9%;">STATUS AKUN</th>
+                    <th style="width: 8%;">TERDAFTAR</th>
+                    <th class="text-end pe-3" style="width: 11%;">AKSI</th>
                 </tr>
             </thead>
             <tbody>
@@ -544,14 +545,20 @@
                                                 <i class="bi bi-person-vcard me-0.5"></i>SOBAT: {{ $user->sobat_id }}
                                             </span>
                                         @endif
-                                        @if($user->nik)
-                                            <span class="badge bg-light text-secondary border font-monospace px-1 py-0.2" style="font-size: 0.65rem;">
-                                                NIK: {{ $user->nik }}
-                                            </span>
-                                        @endif
                                     </div>
                                 </div>
                             </div>
+                        </td>
+
+                        <!-- NIK / NIP -->
+                        <td data-label="NIK / NIP">
+                            @if($user->nik)
+                                <span class="badge bg-light text-dark border font-monospace px-2 py-1" style="font-size: 0.72rem;" title="NIK / NIP: {{ $user->nik }}">
+                                    {{ $user->nik }}
+                                </span>
+                            @else
+                                <span class="text-muted small">-</span>
+                            @endif
                         </td>
 
                         <!-- Status -->
@@ -757,7 +764,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="text-center py-5 text-muted">
+                        <td colspan="9" class="text-center py-5 text-muted">
                             <i class="bi bi-person-x fs-1 text-secondary opacity-50 mb-2 d-block"></i>
                             <div class="fw-semibold">Tidak ada pengguna ditemukan.</div>
                             <div class="small">Coba ubah kata kunci pencarian atau filter yang dipilih.</div>
@@ -809,12 +816,15 @@
                             <i class="bi bi-file-earmark-arrow-down fs-2 text-success"></i>
                             <div>
                                 <div class="fw-bold text-dark" style="font-size: 0.88rem;">Format Rekrutmen BPS / Template SIMPEL</div>
-                                <div class="text-muted small" style="font-size: 0.75rem;">Mendukung format ekspor resmi SOBAT (kolom Nama, SOBAT ID, Email, No HP, Kecamatan, Desa, dll).</div>
+                                <div class="text-muted small" style="font-size: 0.75rem;">Mendukung format Excel &amp; CSV (kolom Nama, NIK / NIP, SOBAT ID, Email, No HP, Kecamatan, Desa, dll).</div>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center shrink-0">
-                            <a href="{{ route('admin.users.template-mitra') }}" class="btn btn-outline-success btn-sm rounded-pill px-3 py-1.5 shadow-sm fw-semibold" style="font-size: 0.78rem;">
-                                <i class="bi bi-download me-1"></i> Unduh Format Contoh
+                        <div class="d-flex align-items-center gap-1.5 shrink-0 flex-wrap">
+                            <a href="{{ route('admin.users.template-mitra', ['format' => 'xlsx']) }}" class="btn btn-outline-success btn-sm rounded-pill px-3 py-1.5 shadow-sm fw-semibold" style="font-size: 0.78rem;">
+                                <i class="bi bi-file-earmark-excel me-1"></i> Template Excel (.xlsx)
+                            </a>
+                            <a href="{{ route('admin.users.template-mitra') }}" class="btn btn-outline-secondary btn-sm rounded-pill px-2.5 py-1.5 shadow-sm fw-semibold" style="font-size: 0.76rem;" title="Unduh Template CSV">
+                                <i class="bi bi-filetype-csv me-1"></i> (.csv)
                             </a>
                         </div>
                     </div>
@@ -844,7 +854,7 @@
                                     </div>
                                     <div class="d-flex flex-wrap gap-1">
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-person me-1 text-primary"></i>Nama Lengkap</span>
-                                        <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-card-text me-1 text-primary"></i>SOBAT ID / ID Mitra / NIK</span>
+                                        <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-card-text me-1 text-primary"></i>NIK / NIP / SOBAT ID</span>
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-envelope me-1 text-primary"></i>Email</span>
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-telephone me-1 text-primary"></i>No Telp / WA</span>
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-geo-alt me-1 text-primary"></i>Kecamatan</span>
@@ -1718,7 +1728,7 @@
                     <div class="fw-bold text-dark text-truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
                     <div class="d-flex align-items-center gap-1 flex-wrap mt-0.5">
                         ${item.sobat_id ? `<span class="badge bg-light text-success border font-monospace px-1.5 py-0.2" style="font-size: 0.65rem;">SOBAT: ${escapeHtml(item.sobat_id)}</span>` : ''}
-                        ${item.nik ? `<span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.2" style="font-size: 0.65rem;">NIK: ${escapeHtml(item.nik)}</span>` : ''}
+                        ${item.nik ? `<span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.2" style="font-size: 0.65rem;">NIK/NIP: ${escapeHtml(item.nik)}</span>` : ''}
                     </div>
                 </td>
                 <td>

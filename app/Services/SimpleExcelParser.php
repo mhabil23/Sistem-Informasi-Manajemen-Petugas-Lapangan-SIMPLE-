@@ -365,6 +365,7 @@ class SimpleExcelParser
         foreach ($dataRows as $row) {
             $entry = [
                 'id_sobat' => '',
+                'nik' => '',
                 'nama_petugas' => '',
                 'status' => '',
                 'role' => '',
@@ -407,6 +408,19 @@ class SimpleExcelParser
      */
     protected function matchStandardColumn(string $cleanText): ?string
     {
+        if (
+            $cleanText === 'nik' ||
+            $cleanText === 'nip' ||
+            str_contains($cleanText, 'niknip') ||
+            str_contains($cleanText, 'nipnik') ||
+            str_contains($cleanText, 'nikataunip') ||
+            str_contains($cleanText, 'nomornik') ||
+            str_contains($cleanText, 'nomornip') ||
+            str_contains($cleanText, 'noktp')
+        ) {
+            return 'nik';
+        }
+
         if (str_contains($cleanText, 'idsobat') || str_contains($cleanText, 'sobatid') || $cleanText === 'sobat') {
             return 'id_sobat';
         }
@@ -544,13 +558,13 @@ class SimpleExcelParser
                     $tempMap['education'] = $col;
                 } elseif (str_contains($clean, 'posisi') || str_contains($clean, 'jabatan')) {
                     $tempMap['position'] = $col;
-                } elseif (str_contains($clean, 'nik') || str_contains($clean, 'noktp')) {
+                } elseif (str_contains($clean, 'nik') || str_contains($clean, 'nip') || str_contains($clean, 'noktp')) {
                     $tempMap['nik'] = $col;
                 }
             }
 
-            // If header row has at least 'name' and ('sobat_id' or 'email' or 'phone' or 'district')
-            if (isset($tempMap['name']) && (isset($tempMap['sobat_id']) || isset($tempMap['email']) || isset($tempMap['phone']) || isset($tempMap['district']))) {
+            // If header row has at least 'name' and ('sobat_id' or 'nik' or 'email' or 'phone' or 'district')
+            if (isset($tempMap['name']) && (isset($tempMap['sobat_id']) || isset($tempMap['nik']) || isset($tempMap['email']) || isset($tempMap['phone']) || isset($tempMap['district']))) {
                 $headerRowIdx = $idx;
                 $matchedMap = $tempMap;
                 break;
@@ -668,10 +682,13 @@ class SimpleExcelParser
                 }
             }
 
-            // Extract NIK if present
+            // Extract NIK / NIP if present
             $nik = null;
             if (isset($matchedMap['nik']) && isset($row[$matchedMap['nik']])) {
-                $nik = trim((string) $row[$matchedMap['nik']]);
+                $rawNik = preg_replace('/\.0+$/', '', trim((string) $row[$matchedMap['nik']]));
+                if ($rawNik !== null && $rawNik !== '' && $rawNik !== '-') {
+                    $nik = $rawNik;
+                }
                 if (empty($sobatId) && !empty($nik)) {
                     $sobatId = preg_replace('/[^\w]/', '', $nik);
                 }
@@ -694,5 +711,106 @@ class SimpleExcelParser
         }
 
         return $records;
+    }
+
+    /**
+     * Generate clean .xlsx spreadsheet using native ZipArchive without external dependencies.
+     */
+    public function createSimpleXlsx(
+        string $outputPath,
+        array $headers,
+        array $rows,
+        string $sheetName = 'Sheet1',
+        array $colWidths = []
+    ): void {
+        $zip = new ZipArchive();
+        if ($zip->open($outputPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new Exception('Tidak dapat membuat berkas Excel.');
+        }
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+</Types>');
+
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>');
+
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+</Relationships>');
+
+        $safeSheetName = htmlspecialchars(mb_substr($sheetName, 0, 31), ENT_XML1 | ENT_COMPAT, 'UTF-8');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="' . $safeSheetName . '" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>');
+
+        $sanitize = static function ($value): string {
+            $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', (string) $value);
+            return $cleaned !== null ? $cleaned : (string) $value;
+        };
+
+        $sharedStrings = [];
+        foreach ($headers as $h) {
+            $sharedStrings[] = $sanitize($h);
+        }
+        foreach ($rows as $r) {
+            foreach ($r as $cell) {
+                $sharedStrings[] = $sanitize($cell);
+            }
+        }
+
+        $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="' . count($sharedStrings) . '" uniqueCount="' . count($sharedStrings) . '">';
+        foreach ($sharedStrings as $str) {
+            $ssXml .= '<si><t>' . htmlspecialchars($str, ENT_XML1 | ENT_COMPAT, 'UTF-8') . '</t></si>';
+        }
+        $ssXml .= '</sst>';
+        $zip->addFromString('xl/sharedStrings.xml', $ssXml);
+
+        $colsXml = '';
+        if (!empty($colWidths)) {
+            $colsXml = '<cols>';
+            foreach ($colWidths as $i => $w) {
+                $colIdx = $i + 1;
+                $colsXml .= '<col min="' . $colIdx . '" max="' . $colIdx . '" width="' . (int) $w . '" customWidth="1"/>';
+            }
+            $colsXml .= '</cols>';
+        }
+
+        $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' . $colsXml . '<sheetData>';
+
+        $strIndex = 0;
+        $sheetXml .= '<row r="1">';
+        for ($col = 0; $col < count($headers); $col++) {
+            $sheetXml .= '<c r="' . $this->indexToColumnLetter($col) . '1" t="s"><v>' . $strIndex . '</v></c>';
+            $strIndex++;
+        }
+        $sheetXml .= '</row>';
+
+        foreach ($rows as $rowIdx => $rowCells) {
+            $rowNum = $rowIdx + 2;
+            $sheetXml .= '<row r="' . $rowNum . '">';
+            for ($col = 0; $col < count($rowCells); $col++) {
+                $sheetXml .= '<c r="' . $this->indexToColumnLetter($col) . $rowNum . '" t="s"><v>' . $strIndex . '</v></c>';
+                $strIndex++;
+            }
+            $sheetXml .= '</row>';
+        }
+
+        $sheetXml .= '</sheetData></worksheet>';
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
+        $zip->close();
     }
 }

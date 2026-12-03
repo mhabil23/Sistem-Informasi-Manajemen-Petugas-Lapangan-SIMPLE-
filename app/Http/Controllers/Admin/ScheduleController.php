@@ -187,6 +187,10 @@ class ScheduleController extends Controller
             'st_number' => ['nullable', 'string', 'max:150'],
             'st_date' => ['nullable', 'date'],
             'basis_st' => ['nullable', 'string', 'max:1000'],
+            'sk_number' => ['nullable', 'string', 'max:150'],
+            'sk_date' => ['nullable', 'date'],
+            'sk_subject' => ['nullable', 'string', 'max:1000'],
+            'sk_document_link' => ['nullable', 'string', 'max:500'],
         ], [
             'title.required' => 'Judul jadwal kegiatan wajib diisi.',
             'start_time.required' => 'Waktu mulai kegiatan wajib diisi.',
@@ -196,7 +200,7 @@ class ScheduleController extends Controller
             'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
-        $validated['origin_location'] = !empty($validated['origin_location']) ? trim($validated['origin_location']) : 'Kantor BPS Kabupaten Kolaka Utara';
+        $validated['origin_location'] = !empty($validated['origin_location']) ? trim($validated['origin_location']) : Schedule::ORIGIN_KANTOR_BPS;
         $validated['destination_location'] = !empty($validated['destination_location']) ? trim($validated['destination_location']) : ($validated['location'] ?? 'Wilayah Tugas');
         $validated['location'] = $validated['destination_location'] ? ($validated['origin_location'] . ' → ' . $validated['destination_location']) : $validated['origin_location'];
 
@@ -208,6 +212,19 @@ class ScheduleController extends Controller
         $costPayload = $this->resolvePerjadinCostPayload($request, $validated['perjadin_unit']);
         $validated['transport_cost'] = $costPayload['transport_cost'];
         $validated['daily_allowance'] = $costPayload['daily_allowance'];
+        $validated['basis_dipa'] = isset($validated['basis_dipa']) && trim((string) $validated['basis_dipa']) !== ''
+            ? trim((string) $validated['basis_dipa'])
+            : null;
+        $validated['sk_number'] = isset($validated['sk_number']) && trim((string) $validated['sk_number']) !== ''
+            ? trim((string) $validated['sk_number'])
+            : null;
+        $validated['sk_date'] = !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null;
+        $validated['sk_subject'] = isset($validated['sk_subject']) && trim((string) $validated['sk_subject']) !== ''
+            ? trim((string) $validated['sk_subject'])
+            : null;
+        $validated['sk_document_link'] = isset($validated['sk_document_link']) && trim((string) $validated['sk_document_link']) !== ''
+            ? trim((string) $validated['sk_document_link'])
+            : null;
 
         $schedule = Schedule::create($validated);
 
@@ -266,6 +283,10 @@ class ScheduleController extends Controller
                 'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
                 'transport_cost' => $schedule->transport_cost,
                 'daily_allowance' => $schedule->daily_allowance,
+                'sk_number' => $schedule->sk_number,
+                'sk_date' => $schedule->sk_date?->format('Y-m-d'),
+                'sk_subject' => $schedule->sk_subject,
+                'sk_document_link' => $schedule->sk_document_link,
                 'is_active' => true,
             ]);
         }
@@ -675,6 +696,10 @@ class ScheduleController extends Controller
                 'daily_allowance' => $costPayload['daily_allowance'],
                 'execution_date' => $execDate,
                 'destination_location' => $destLoc,
+                'sk_number' => $schedule->sk_number,
+                'sk_date' => $schedule->sk_date?->format('Y-m-d'),
+                'sk_subject' => $schedule->sk_subject,
+                'sk_document_link' => $schedule->sk_document_link,
                 'is_active' => true,
             ];
 
@@ -983,6 +1008,127 @@ class ScheduleController extends Controller
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
         ]);
+    }
+
+    /**
+     * Pratinjau (Preview AJAX) unggahan Excel Daftar Petugas & Alokasi Jatah Lapangan.
+     */
+    public function previewOfficersExcel(Request $request, Schedule $schedule)
+    {
+        $request->validate([
+            'excel_file' => ['required', 'file', 'extensions:xlsx,xls,csv,txt', 'max:10240'],
+        ], [
+            'excel_file.required' => 'Pilih berkas Excel (.xlsx) atau CSV terlebih dahulu.',
+            'excel_file.extensions' => 'Format berkas harus berupa .xlsx, .xls, atau .csv.',
+            'excel_file.max' => 'Ukuran berkas maksimal adalah 10 MB.',
+        ]);
+
+        try {
+            $parsed = $this->parseAndNormalizeOfficersExcel($request, $schedule);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal membaca berkas Excel: ' . $e->getMessage(),
+            ], 422);
+        }
+
+        if (empty($parsed['rows'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Berkas Excel kosong atau tidak ditemukan baris petugas yang valid. Pastikan kolom Nama Petugas atau NIP/ID terisi.',
+            ], 422);
+        }
+
+        $warningMsg = $parsed['unmatched_count'] > 0
+            ? $parsed['unmatched_count'] . ' baris tidak cocok dengan data pengguna (' . implode(', ', array_slice($parsed['unmatched_names'], 0, 5)) . '). Perbaiki nama / NIP terlebih dahulu sebelum menerapkan.'
+            : $parsed['matched_count'] . ' baris data petugas siap menggantikan isi Daftar Petugas & Alokasi Jatah Lapangan pada agenda ini.';
+
+        return response()->json([
+            'success' => true,
+            'count' => count($parsed['rows']),
+            'matched_count' => $parsed['matched_count'],
+            'unmatched_count' => $parsed['unmatched_count'],
+            'unmatched_names' => $parsed['unmatched_names'],
+            'rows' => $parsed['rows'],
+            'message' => $warningMsg,
+        ]);
+    }
+
+    /**
+     * Terapkan data Excel untuk mengubah/mengganti Daftar Petugas & Alokasi Jatah Lapangan pada jadwal ini.
+     */
+    public function importOfficersExcel(Request $request, Schedule $schedule)
+    {
+        $request->validate([
+            'excel_file' => ['required', 'file', 'extensions:xlsx,xls,csv,txt', 'max:10240'],
+        ], [
+            'excel_file.required' => 'Pilih berkas Excel (.xlsx) atau CSV yang akan diunggah.',
+            'excel_file.extensions' => 'Format berkas harus berupa .xlsx, .xls, atau .csv.',
+            'excel_file.max' => 'Ukuran berkas maksimal adalah 10 MB.',
+        ]);
+
+        try {
+            $parsed = $this->parseAndNormalizeOfficersExcel($request, $schedule);
+        } catch (\Throwable $e) {
+            return back()->with('error', 'Gagal memproses berkas Excel: ' . $e->getMessage());
+        }
+
+        if (empty($parsed['rows'])) {
+            return back()->with('error', 'Berkas Excel kosong atau tidak ada baris data petugas yang terbaca.');
+        }
+
+        if ($parsed['unmatched_count'] > 0) {
+            $namesPreview = implode(', ', array_slice($parsed['unmatched_names'], 0, 5));
+            return back()->with('error', "Import dibatalkan karena {$parsed['unmatched_count']} petugas pada Excel tidak ditemukan di sistem ({$namesPreview}). Data lama tetap dipertahankan.");
+        }
+
+        $importedCount = 0;
+
+        DB::transaction(function () use ($schedule, $parsed, &$importedCount) {
+            $existingNotesByUser = [];
+            foreach ($schedule->scheduleOfficers()->orderBy('id')->get() as $existing) {
+                $existingNotesByUser[(int) $existing->user_id][] = $existing->notes;
+            }
+
+            $schedule->scheduleOfficers()->delete();
+
+            foreach ($parsed['rows'] as $row) {
+                $userId = (int) $row['user_id'];
+                $preservedNote = !empty($existingNotesByUser[$userId])
+                    ? array_shift($existingNotesByUser[$userId])
+                    : null;
+
+                ScheduleOfficer::create([
+                    'schedule_id' => $schedule->id,
+                    'user_id' => $userId,
+                    'member_type' => $row['member_type'],
+                    'activity_role' => $row['activity_role'],
+                    'execution_date' => $row['execution_date'],
+                    'sample_quota' => $row['sample_quota'],
+                    'sample_unit' => $row['sample_unit'],
+                    'perjadin_quota' => $row['perjadin_quota'],
+                    'perjadin_unit' => $row['perjadin_unit'],
+                    'transport_cost' => $row['transport_cost'],
+                    'daily_allowance' => $row['daily_allowance'],
+                    'destination_location' => $row['destination_location'],
+                    'sk_number' => $row['sk_number'],
+                    'sk_date' => $row['sk_date'],
+                    'sk_subject' => $row['sk_subject'],
+                    'sk_document_link' => $row['sk_document_link'],
+                    'is_active' => true,
+                    'notes' => $preservedNote,
+                ]);
+                $importedCount++;
+            }
+        });
+
+        ActivityLog::log(
+            'update',
+            'schedules',
+            "Memperbarui Daftar Petugas & Alokasi Jatah Lapangan pada jadwal '{$schedule->title}' dari berkas Excel ({$importedCount} baris)."
+        );
+
+        return back()->with('success', "Berhasil memperbarui {$importedCount} baris pada Daftar Petugas & Alokasi Jatah Lapangan sesuai berkas Excel!");
     }
 
     /**
@@ -1353,6 +1499,172 @@ class ScheduleController extends Controller
         }
 
         return $normalized;
+    }
+
+    protected function parseAndNormalizeOfficersExcel(Request $request, Schedule $schedule): array
+    {
+        $file = $request->file('excel_file');
+        $ext = $file->getClientOriginalExtension();
+        $parsedRows = $this->excelParser->parseGeneric($file->getRealPath(), $ext);
+
+        if (empty($parsedRows)) {
+            return [
+                'rows' => [],
+                'matched_count' => 0,
+                'unmatched_count' => 0,
+                'unmatched_names' => [],
+            ];
+        }
+
+        return $this->normalizeScheduleOfficerRows($parsedRows, $schedule);
+    }
+
+    protected function normalizeScheduleOfficerRows(array $rawRows, Schedule $schedule): array
+    {
+        $schedule->loadMissing('assignment.assignmentOfficers');
+        $users = User::orderBy('name')->get();
+        $assignmentOfficersByUser = $schedule->assignment
+            ? $schedule->assignment->assignmentOfficers->keyBy('user_id')
+            : collect();
+
+        $cleanDash = static function (?string $val): ?string {
+            if ($val === null) {
+                return null;
+            }
+            $trimmed = trim($val);
+            return ($trimmed === '' || $trimmed === '-') ? null : $trimmed;
+        };
+
+        $normalized = [];
+        $matchedCount = 0;
+        $unmatchedNames = [];
+
+        foreach ($rawRows as $row) {
+            $name = $cleanDash($this->findColValue($row, ['namapetugas', 'namalengkap', 'petugas', 'officername', 'nama']));
+            $nipIdRaw = $cleanDash($this->findColValue($row, ['nipid', 'nip', 'nik', 'idsobat', 'username']));
+            $nipId = $nipIdRaw !== null ? preg_replace('/\.0+$/', '', $nipIdRaw) : null;
+
+            if ($name === null && $nipId === null) {
+                continue;
+            }
+
+            $matchedUser = $this->matchOfficerFromExcelRow($users, $nipId, $name);
+            $displayLabel = $name ?? $nipId ?? '-';
+
+            if ($matchedUser) {
+                $matchedCount++;
+            } else {
+                $unmatchedNames[] = $displayLabel;
+            }
+
+            $statusKeanggotaan = strtolower((string) ($cleanDash($this->findColValue($row, ['statuskeanggotaan', 'keanggotaan', 'membertype'])) ?? ''));
+            if (str_contains($statusKeanggotaan, 'organik') || str_contains($statusKeanggotaan, 'pegawai')) {
+                $memberType = 'organik';
+            } elseif (str_contains($statusKeanggotaan, 'mitra')) {
+                $memberType = 'mitra';
+            } elseif ($matchedUser) {
+                $memberType = in_array($matchedUser->role, ['pegawai', 'admin', 'pimpinan'], true) ? 'organik' : 'mitra';
+            } else {
+                $memberType = 'mitra';
+            }
+
+            $asgnOfficer = $matchedUser ? $assignmentOfficersByUser->get($matchedUser->id) : null;
+            $roleVal = $cleanDash($this->findColValue($row, ['role', 'peran', 'activityrole']));
+            $activityRole = $roleVal !== null
+                ? strtoupper($roleVal)
+                : ($asgnOfficer?->activity_role ?: ($memberType === 'organik' ? 'PML' : 'PPL'));
+
+            $sampleVal = $this->findColValue($row, ['jumlahsampel', 'jmlsampel', 'sampel', 'kuotasampel']);
+            $sampleQuota = is_numeric($sampleVal) ? max(0, (int) $sampleVal) : 0;
+            $sampleUnit = $cleanDash($this->findColValue($row, ['satuansampel', 'unitsampel']))
+                ?? ($schedule->sample_unit ?: 'Rumah Tangga');
+
+            $perjadinVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
+            $rawPerjadin = is_numeric($perjadinVal) ? (int) $perjadinVal : 1;
+            $perjadinClamped = ($rawPerjadin > 1);
+            $perjadinQuota = min(1, max(0, $rawPerjadin));
+
+            $unitVal = strtoupper($cleanDash($this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'])) ?? ($schedule->perjadin_unit ?: 'OK'));
+            $perjadinUnit = str_contains($unitVal, 'OP') ? Schedule::UNIT_OP : Schedule::UNIT_OK;
+
+            $translokRaw = $cleanDash($this->findColValue($row, ['biayatranslokrp', 'biayatranslok', 'translok', 'transportcost']));
+            $dailyRaw = $cleanDash($this->findColValue($row, ['uangharianrp', 'uangharian', 'dailyallowance']));
+            $costs = Schedule::normalizePerjadinCosts($perjadinUnit, $translokRaw, $dailyRaw);
+
+            $execDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tglpelaksanaanlapangan', 'tanggalpelaksanaanlapangan', 'tgllapangan', 'tanggallapangan', 'executiondate'])));
+            $destLoc = $cleanDash($this->findColValue($row, ['lokasitujuanperjalanan', 'lokasitujuan', 'tujuanperjalanan', 'destinationlocation', 'wilayahtugas']));
+            $skNumber = $cleanDash($this->findColValue($row, ['nomorsk', 'nosk', 'sknumber']));
+            $skDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsk', 'tglsk', 'skdate'])));
+            $skSubject = $cleanDash($this->findColValue($row, ['perihalsk', 'perihal', 'sksubject']));
+            $skLink = $cleanDash($this->findColValue($row, ['linkdokumensk', 'linksk', 'dokumensk', 'skdocumentlink']));
+
+            $normalized[] = [
+                'no' => count($normalized) + 1,
+                'is_matched' => (bool) $matchedUser,
+                'user_id' => $matchedUser?->id,
+                'officer_name' => $matchedUser?->name ?? $displayLabel,
+                'nip_id' => $matchedUser?->nik ?: ($matchedUser?->username ?: ($nipId ?? '-')),
+                'member_type' => $memberType,
+                'member_type_label' => $memberType === 'organik' ? 'Organik' : 'Mitra',
+                'activity_role' => $activityRole,
+                'execution_date' => $execDate,
+                'sample_quota' => $sampleQuota,
+                'sample_unit' => $sampleUnit,
+                'perjadin_quota' => $perjadinQuota,
+                'perjadin_clamped' => $perjadinClamped,
+                'perjadin_unit' => $perjadinUnit,
+                'transport_cost' => $costs['transport_cost'],
+                'daily_allowance' => $costs['daily_allowance'],
+                'destination_location' => $destLoc,
+                'sk_number' => $skNumber,
+                'sk_date' => $skDate,
+                'sk_subject' => $skSubject,
+                'sk_document_link' => $skLink,
+            ];
+        }
+
+        return [
+            'rows' => $normalized,
+            'matched_count' => $matchedCount,
+            'unmatched_count' => count($unmatchedNames),
+            'unmatched_names' => $unmatchedNames,
+        ];
+    }
+
+    protected function matchOfficerFromExcelRow($users, ?string $nipId, ?string $name): ?User
+    {
+        if ($nipId !== null) {
+            $idLower = mb_strtolower($nipId);
+            $byId = $users->first(function (User $u) use ($idLower) {
+                $uNik = mb_strtolower(trim((string) ($u->nik ?? '')));
+                $uUser = mb_strtolower(trim((string) ($u->username ?? '')));
+                return ($uNik !== '' && $uNik === $idLower) || ($uUser !== '' && $uUser === $idLower);
+            });
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        if ($name !== null) {
+            $normalizeName = static fn (string $s): string => mb_strtolower(trim(preg_replace('/\s+/', ' ', $s) ?? $s));
+            $targetName = $normalizeName($name);
+            $byName = $users->first(fn (User $u) => $normalizeName((string) $u->name) === $targetName);
+            if ($byName) {
+                return $byName;
+            }
+        }
+
+        return null;
+    }
+
+    protected function parseExcelDateOnly(?string $val): ?string
+    {
+        if ($val === null || trim($val) === '' || trim($val) === '-') {
+            return null;
+        }
+
+        $parsed = $this->parseExcelDateTime($val);
+        return $parsed?->toDateString();
     }
 
     /**

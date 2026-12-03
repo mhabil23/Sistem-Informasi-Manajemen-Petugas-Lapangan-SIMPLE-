@@ -198,4 +198,60 @@ class MitraExcelImportTest extends TestCase
             'role' => 'petugas',
         ]);
     }
+
+    public function test_mitra_excel_template_and_import_support_nik_nip_and_display_column_in_users_table(): void
+    {
+        // 1. Both CSV and XLSX templates include NIK / NIP right after Nama Lengkap
+        $csvTemplate = $this->actingAs($this->admin)->get(route('admin.users.template-mitra'));
+        $csvTemplate->assertOk();
+        $csvContent = $csvTemplate->streamedContent();
+        $this->assertStringContainsString('NIK / NIP', $csvContent);
+
+        $xlsxTemplate = $this->actingAs($this->admin)->get(route('admin.users.template-mitra', ['format' => 'xlsx']));
+        $xlsxTemplate->assertOk();
+        $xlsxTemplate->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertStringContainsString('Template_Daftar_Mitra_SIMPEL.xlsx', (string) $xlsxTemplate->headers->get('Content-Disposition'));
+
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'tpl_mitra_test_') . '.xlsx';
+        file_put_contents($tmpXlsx, $xlsxTemplate->streamedContent());
+        try {
+            $rawRows = app(\App\Services\SimpleExcelParser::class)->getRawXlsxRows($tmpXlsx);
+            $this->assertNotEmpty($rawRows);
+            $this->assertSame('Nama Lengkap', $rawRows[0]['B'] ?? null);
+            $this->assertSame('NIK / NIP', $rawRows[0]['C'] ?? null);
+            $this->assertSame('7408012301930001', $rawRows[1]['C'] ?? null);
+            $this->assertSame('199010152015032001', $rawRows[2]['C'] ?? null);
+        } finally {
+            @unlink($tmpXlsx);
+        }
+
+        // 2. Importing Excel/CSV with NIK / NIP column populates new users & updates existing users
+        $csvImport = "\xEF\xBB\xBF" .
+            "SOBAT ID,Nama Lengkap,NIK / NIP,Email,No Telp,Posisi,Alamat Kecamatan\n" .
+            "740822020111,Petugas Baru NIK,7408011505950001,baru.nik@bps.go.id,081200001111,Mitra Pendataan,Lasusua\n" .
+            ",Abd. Muis,199002122019031001,muismustaming@gmail.com,085242771288,Pegawai Organik,BPS Kolaka Utara\n";
+
+        $file = UploadedFile::fake()->createWithContent('import_nik_nip.csv', $csvImport);
+
+        $importRes = $this->actingAs($this->admin)->post(route('admin.users.import-mitra'), [
+            'excel_file' => $file,
+        ]);
+        $importRes->assertSessionHas('success');
+
+        $this->assertDatabaseHas('users', [
+            'email' => 'baru.nik@bps.go.id',
+            'nik' => '7408011505950001',
+        ]);
+        $this->assertDatabaseHas('users', [
+            'id' => $this->petugas->id,
+            'nik' => '199002122019031001',
+        ]);
+
+        // 3. Users table displays NIK / NIP column after PENGGUNA with imported values
+        $indexRes = $this->actingAs($this->admin)->get(route('admin.users.index'));
+        $indexRes->assertOk();
+        $indexRes->assertSeeInOrder(['PENGGUNA', 'NIK / NIP', 'STATUS']);
+        $indexRes->assertSee('7408011505950001');
+        $indexRes->assertSee('199002122019031001');
+    }
 }

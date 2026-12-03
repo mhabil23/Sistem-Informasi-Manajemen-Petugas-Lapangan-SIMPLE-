@@ -886,65 +886,45 @@ class AssignmentController extends Controller
     }
 
     /**
-     * Download CSV/Excel template for bulk activity & respondent samples assignment.
+     * Download CSV/Excel template for bulk activity & officer assignments.
      */
     public function downloadTemplate(Request $request)
     {
-        // Headers matching the Daftar Petugas & Rincian Tugas table in activity detail:
-        // NO, Nama Petugas, Status, Role, Wilayah Asal, Wilayah Tugas, plus activity & respondent sample headers
+        // Template kolom resmi: NO, Nama Petugas, NIK/NIP, Role, Wilayah Tugas, Nama Kegiatan
+        // (Wilayah Asal otomatis ditarik dari Manajemen Pengguna berdasarkan NIK/NIP atau Nama)
         $headersList = [
             'NO',
             'Nama Petugas',
-            'Status',
+            'NIK/NIP',
             'Role',
-            'Wilayah Asal',
             'Wilayah Tugas',
             'Nama Kegiatan',
-            'Pembebanan Anggaran (DIPA)',
-            'Nama Sampel / Responden',
-            'ID SOBAT',
-            'Jenis Kelamin',
         ];
 
         $sampleRows = [
             [
                 '1',
                 'Abd. Muis',
-                'Mitra',
+                '',
                 'PPL',
-                'Lasusua',
                 'Wawo',
                 'Pendataan Lapangan Profil Responden Pertanian 2026',
-                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
-                'Rumah Tangga Ahmad Yani',
-                '740801001',
-                'Laki-Laki',
             ],
             [
                 '2',
                 'Asma Rahmani Nurfaidah, S.Tr.Stat.',
-                'Organik',
+                '',
                 'PML',
-                'BPS Kolaka Utara',
                 'Wawo',
                 'Pendataan Lapangan Profil Responden Pertanian 2026',
-                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
-                'Rumah Tangga Sitti Aminah',
-                '740801002',
-                'Perempuan',
             ],
             [
                 '3',
                 'Narendra',
-                'Organik',
+                '',
                 'Pengawas Kab.',
-                'BPS Kolaka Utara',
                 'Kabupaten Kolaka Utara',
                 'Pendataan Lapangan Profil Responden Pertanian 2026',
-                'DIPA Satuan Kerja BPS Kabupaten Kolaka Utara',
-                '',
-                '740801003',
-                'Laki-Laki',
             ],
         ];
 
@@ -1041,16 +1021,11 @@ class AssignmentController extends Controller
         // Column widths
         $widths = [
             1 => 8,   // NO
-            2 => 32,  // Nama Petugas
-            3 => 16,  // Status
-            4 => 20,  // Role
-            5 => 24,  // Wilayah Asal
-            6 => 24,  // Wilayah Tugas
-            7 => 38,  // Nama Kegiatan
-            8 => 38,  // Pembebanan Anggaran (DIPA)
-            9 => 30,  // Nama Sampel / Responden
-            10 => 16, // ID SOBAT
-            11 => 16, // Jenis Kelamin
+            2 => 36,  // Nama Petugas
+            3 => 22,  // NIK/NIP
+            4 => 22,  // Role
+            5 => 26,  // Wilayah Tugas
+            6 => 48,  // Nama Kegiatan
         ];
 
         $colsXml = '<cols>';
@@ -1154,9 +1129,12 @@ class AssignmentController extends Controller
                     $role = trim($row['role'] ?? '') ?: trim($row['penugasan'] ?? '');
                     $origin = trim($row['wilayah_asal'] ?? '');
                     $destination = trim($row['wilayah_tugas'] ?? '');
+                    $nikRaw = preg_replace('/\.0+$/', '', trim((string) ($row['nik'] ?? ''))) ?? '';
+                    $nikClean = ($nikRaw !== '' && $nikRaw !== '-') ? $nikRaw : '';
 
                     $officerSummary[$pName] = [
                         'name' => $pName,
+                        'nik' => $nikClean,
                         'id_sobat' => trim((string) ($row['id_sobat'] ?? '')),
                         'status' => $status,
                         'role' => $role ?: 'PPL',
@@ -1179,7 +1157,13 @@ class AssignmentController extends Controller
 
         foreach ($officerSummary as $name => $info) {
             $matchedUser = null;
-            if (!empty($info['id_sobat'])) {
+            if (!empty($info['nik'])) {
+                $targetNik = preg_replace('/\s+/', '', strtolower($info['nik']));
+                $matchedUser = $allOfficers->first(function ($u) use ($targetNik) {
+                    return $u->nik && preg_replace('/\s+/', '', strtolower((string) $u->nik)) === $targetNik;
+                });
+            }
+            if (!$matchedUser && !empty($info['id_sobat'])) {
                 $matchedUser = $allOfficers->firstWhere('sobat_id', $info['id_sobat']);
             }
             if (!$matchedUser) {
@@ -1225,6 +1209,8 @@ class AssignmentController extends Controller
 
         foreach ($parsedRows as $row) {
             $namaPetugas = trim($row['nama_petugas'] ?? '');
+            $nikRaw = preg_replace('/\.0+$/', '', trim((string) ($row['nik'] ?? ''))) ?? '';
+            $nikClean = ($nikRaw !== '' && $nikRaw !== '-') ? $nikRaw : '';
             $idSobat = trim((string) ($row['id_sobat'] ?? ''));
             $statusRaw = trim($row['status'] ?? '');
             $roleRaw = trim($row['role'] ?? '');
@@ -1239,13 +1225,17 @@ class AssignmentController extends Controller
                 continue;
             }
 
-            // 1. Find or create officer
+            // 1. Find or create officer (prioritize NIK/NIP, then ID SOBAT, then Name)
             $officer = null;
-            if (!empty($idSobat)) {
+            if ($nikClean !== '') {
+                $officer = User::where('nik', $nikClean)->first()
+                    ?? User::whereRaw("REPLACE(nik, ' ', '') = ?", [str_replace(' ', '', $nikClean)])->first();
+            }
+            if (!$officer && !empty($idSobat)) {
                 $officer = User::where('sobat_id', $idSobat)->first();
             }
             if (!$officer && !empty($namaPetugas)) {
-                $officer = User::whereRaw('LOWER(name) = ?', [strtolower($namaPetugas)])->first();
+                $officer = User::whereRaw('LOWER(TRIM(name)) = ?', [strtolower($namaPetugas)])->first();
             }
 
             if (!$officer && !empty($namaPetugas)) {
@@ -1284,6 +1274,7 @@ class AssignmentController extends Controller
 
                 $officer = User::create([
                     'name' => $namaPetugas,
+                    'nik' => $nikClean !== '' ? $nikClean : null,
                     'sobat_id' => $idSobat ?: null,
                     'username' => $cleanUsername,
                     'email' => $cleanEmail,
@@ -1346,6 +1337,8 @@ class AssignmentController extends Controller
                     }
                     if (!empty($wilayahAsal)) {
                         $updates['origin_location'] = $wilayahAsal;
+                    } elseif (empty(trim((string) $link->origin_location))) {
+                        $updates['origin_location'] = $officer->resolved_origin_location;
                     }
                     if (!empty($wilayahTugas)) {
                         $updates['destination_location'] = $wilayahTugas;
@@ -1534,7 +1527,9 @@ class AssignmentController extends Controller
                 "Administrator mengimpor template Excel: {$totalRespondents} sampel responden, {$totalOfficers} penugasan petugas pada " . implode(', ', array_unique($activityTitles)) . "."
             );
 
-            $msg = "Import berhasil! {$totalRespondents} sampel responden berhasil dialokasikan kepada petugas lapangan.";
+            $msg = $totalRespondents > 0
+                ? "Import berhasil! {$totalRespondents} sampel responden & {$totalOfficers} penugasan petugas berhasil dialokasikan."
+                : "Import berhasil! {$totalOfficers} penugasan petugas berhasil diproses (Wilayah Asal otomatis ditarik dari Manajemen Pengguna).";
             if ($totalNewOfficers > 0) {
                 $msg .= " ({$totalNewOfficers} akun petugas baru otomatis dibuatkan dengan password default: bps7408).";
             }

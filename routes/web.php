@@ -97,6 +97,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
 
     // Manajemen Petugas & Jatah Jadwal (Schedule Officers)
     Route::get('/schedules/{schedule}/officers/export', [\App\Http\Controllers\Admin\ScheduleController::class, 'exportOfficers'])->name('schedules.officers.export');
+    Route::post('/schedules/{schedule}/officers/preview-excel', [\App\Http\Controllers\Admin\ScheduleController::class, 'previewOfficersExcel'])->name('schedules.officers.preview-excel');
+    Route::post('/schedules/{schedule}/officers/import-excel', [\App\Http\Controllers\Admin\ScheduleController::class, 'importOfficersExcel'])->name('schedules.officers.import-excel');
     Route::post('/schedules/{schedule}/officers', [\App\Http\Controllers\Admin\ScheduleController::class, 'addOfficers'])->name('schedules.officers.store');
     Route::post('/schedules/{schedule}/officers/{scheduleOfficer}/duplicate', [\App\Http\Controllers\Admin\ScheduleController::class, 'duplicateOfficer'])->name('schedules.officers.duplicate');
     Route::put('/schedules/{schedule}/officers/{scheduleOfficer}', [\App\Http\Controllers\Admin\ScheduleController::class, 'updateOfficerQuota'])->name('schedules.officers.update');

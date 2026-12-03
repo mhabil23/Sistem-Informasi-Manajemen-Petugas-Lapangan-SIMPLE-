@@ -384,6 +384,9 @@
                 <a href="{{ route('admin.schedules.officers.export', $schedule) }}" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
                     <i class="bi bi-file-earmark-excel-fill"></i> Download Excel
                 </a>
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5 fw-semibold" data-bs-toggle="modal" data-bs-target="#uploadScheduleOfficersModal" style="font-size: 0.78rem;">
+                    <i class="bi bi-upload"></i> Upload Excel
+                </button>
                 <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5 fw-semibold" data-bs-toggle="modal" data-bs-target="#addScheduleOfficerModal" style="font-size: 0.78rem;">
                     <i class="bi bi-person-plus-fill"></i> + Tambah Petugas
                 </button>
@@ -741,13 +744,33 @@
                 @endif
             </div>
 
-            @if($schedule->assignment && ($schedule->assignment->basis_dipa || $schedule->assignment->st_number || $schedule->assignment->basis_st))
+            @if($schedule->basis_dipa || $schedule->sk_number || $schedule->sk_subject || $schedule->sk_document_link || ($schedule->assignment && ($schedule->assignment->basis_dipa || $schedule->assignment->st_number || $schedule->assignment->basis_st)))
                 <div class="p-3 bg-white rounded-3 border small">
                     <div class="fw-semibold text-dark mb-1">
                         <i class="bi bi-journal-check text-primary me-1"></i> Dasar Pelaksanaan Kegiatan:
                     </div>
-                    <div class="text-muted mb-0.5">DIPA: <strong>{{ $schedule->assignment->basis_dipa ?? '-' }}</strong></div>
-                    <div class="text-muted">Surat Tugas: <strong>{{ $schedule->assignment->basis_st ?: ($schedule->assignment->st_number ?? '-') }}</strong></div>
+                    <div class="text-muted mb-0.5">DIPA: <strong>{{ $schedule->basis_dipa ?: ($schedule->assignment?->basis_dipa ?? '-') }}</strong></div>
+                    @if($schedule->sk_number || $schedule->sk_date || $schedule->sk_subject || $schedule->sk_document_link)
+                        <div class="text-muted mb-0.5">
+                            Surat Keputusan:
+                            <strong>
+                                {{ $schedule->sk_number ?: '-' }}
+                                @if($schedule->sk_date) ({{ $schedule->sk_date->translatedFormat('d M Y') }}) @endif
+                            </strong>
+                        </div>
+                        @if($schedule->sk_subject)
+                            <div class="text-muted mb-0.5">Perihal: <strong>{{ $schedule->sk_subject }}</strong></div>
+                        @endif
+                        @if($schedule->sk_document_link && preg_match('/^https?:\/\//i', trim($schedule->sk_document_link)))
+                            <div>
+                                <a href="{{ trim($schedule->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none">
+                                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka Link Surat Keputusan
+                                </a>
+                            </div>
+                        @endif
+                    @elseif($schedule->assignment)
+                        <div class="text-muted">Surat Keputusan: <strong>{{ $schedule->assignment->basis_st ?: ($schedule->assignment->st_number ?? '-') }}</strong></div>
+                    @endif
                 </div>
             @endif
         </div>
@@ -1322,10 +1345,29 @@
                     <!-- 2 Kolom Lokasi: Asal & Tujuan -->
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary" for="show_edit_origin_location">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
+                            @php
+                                $currentOrigin = trim((string) ($schedule->origin_location ?? ''));
+                                $lowerOrigin = strtolower($currentOrigin);
+                                if (str_contains($lowerOrigin, 'wilayah tugas')) {
+                                    $selectedOrigin = \App\Models\Schedule::ORIGIN_WILAYAH_TUGAS;
+                                } elseif ($currentOrigin === '' || in_array($lowerOrigin, ['kantor bps kolaka utara', 'kantor bps kabupaten kolaka utara'], true)) {
+                                    $selectedOrigin = \App\Models\Schedule::ORIGIN_KANTOR_BPS;
+                                } else {
+                                    $selectedOrigin = $currentOrigin;
+                                }
+                                $originOptions = \App\Models\Schedule::originLocationOptions();
+                                if (!in_array($selectedOrigin, $originOptions, true)) {
+                                    $originOptions[] = $selectedOrigin;
+                                }
+                            @endphp
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="bi bi-geo-alt text-primary"></i></span>
-                                <input type="text" name="origin_location" class="form-control" value="{{ $schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara' }}" required>
+                                <select id="show_edit_origin_location" name="origin_location" class="form-select" required>
+                                    @foreach($originOptions as $originOption)
+                                        <option value="{{ $originOption }}" @selected($selectedOrigin === $originOption)>{{ $originOption }}</option>
+                                    @endforeach
+                                </select>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -1419,6 +1461,96 @@
                     <button type="submit" class="btn-bps-orange py-1.5 px-3" style="font-size: 0.82rem;">
                         <i class="bi bi-check-lg me-1"></i> Simpan Perubahan
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ==============================================================
+     MODAL UPLOAD EXCEL DAFTAR PETUGAS & ALOKASI JATAH LAPANGAN
+     ============================================================== -->
+<div class="modal fade" id="uploadScheduleOfficersModal" tabindex="-1" aria-labelledby="uploadScheduleOfficersModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-success" style="width: 34px; height: 34px;">
+                        <i class="bi bi-file-earmark-arrow-up-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="uploadScheduleOfficersModalLabel">
+                            Upload Excel &amp; Perbarui Daftar Petugas &amp; Alokasi Jatah
+                        </h6>
+                        <span class="small text-muted" style="font-size: 0.72rem;">Unggah file Excel yang sudah diubah agar data tabel petugas agenda ini langsung mengikuti isi Excel</span>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <a href="{{ route('admin.schedules.officers.export', $schedule) }}" class="btn btn-xs btn-outline-success rounded-pill px-2.5 py-1" style="font-size: 0.75rem;" title="Unduh Data Excel Saat Ini">
+                        <i class="bi bi-download me-1"></i> Download Excel Saat Ini (.xlsx)
+                    </a>
+                    <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+            </div>
+
+            <form id="importScheduleOfficersExcelForm" action="{{ route('admin.schedules.officers.import-excel', $schedule) }}" method="POST" enctype="multipart/form-data">
+                @csrf
+                <div class="modal-body p-4">
+                    <div class="alert alert-info py-2.5 px-3 mb-3 rounded-3 small d-flex align-items-start gap-2">
+                        <i class="bi bi-info-circle-fill text-primary fs-6 mt-0.5 flex-shrink-0"></i>
+                        <div>
+                            Gunakan berkas hasil <strong>Download Excel</strong> lalu edit kolom yang ingin diubah (Role, Tgl Pelaksanaan Lapangan, Jumlah Sampel, Satuan Sampel, Jumlah Perjadin <code>0/1</code>, Satuan <code>OK/OP</code>, Biaya Translok, Uang Harian, Lokasi Tujuan, serta Dasar SK). Saat Anda mengunggah file, seluruh data <strong>Daftar Petugas &amp; Alokasi Jatah Lapangan</strong> pada jadwal ini akan diperbarui mengikuti isi berkas Excel tersebut.
+                        </div>
+                    </div>
+
+                    <div class="p-3 bg-light rounded-3 border mb-3">
+                        <label class="form-label small fw-semibold text-secondary mb-1">
+                            <i class="bi bi-folder2-open me-1 text-primary"></i> PILIH BERKAS EXCEL (.xlsx / .xls / .csv) <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group">
+                            <input type="file" name="excel_file" id="scheduleOfficersExcelInput" class="form-control" accept=".xlsx,.xls,.csv,.txt" required>
+                            <button type="button" id="btnPreviewScheduleOfficersExcel" class="btn btn-primary px-3" onclick="previewScheduleOfficersExcel()">
+                                <i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau
+                            </button>
+                        </div>
+                        <div id="scheduleOfficersExcelStatusAlert" class="mt-2.5 alert d-none mb-0 p-2.5 small" role="alert"></div>
+                    </div>
+
+                    <div id="scheduleOfficersPreviewContainer" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-success rounded-pill px-2.5 py-1" id="officersPreviewCountBadge">0 Baris Terbaca</span>
+                                <span class="small text-muted">Periksa pratinjau data sebelum diterapkan</span>
+                            </div>
+                        </div>
+                        <div class="table-responsive rounded-3 border" style="max-height: 320px; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.76rem;">
+                                <thead class="table-light sticky-top">
+                                    <tr>
+                                        <th class="text-center">No.</th>
+                                        <th>Petugas &amp; NIP/ID</th>
+                                        <th class="text-center">Role</th>
+                                        <th class="text-center">Tgl Lapangan</th>
+                                        <th class="text-center">Sampel</th>
+                                        <th class="text-center">Perjadin &amp; Biaya</th>
+                                        <th>Lokasi Tujuan</th>
+                                        <th>Dasar SK</th>
+                                        <th class="text-center">Validasi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="scheduleOfficersPreviewTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Data daftar petugas pada agenda ini akan diperbarui sesuai isi Excel.</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
+                        <button type="submit" id="btnSubmitImportScheduleOfficers" class="btn btn-success rounded-pill px-3.5 py-1.5 fw-semibold" style="font-size: 0.82rem;">
+                            <i class="bi bi-check2-circle me-1"></i> Simpan &amp; Perbarui Daftar Petugas
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>
@@ -1668,6 +1800,128 @@
         document.getElementById('officer_perjadin_quota').value = 0;
         syncOfficerBasisRequired();
     }
+
+    function escapeOfficerExcelHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
+    function previewScheduleOfficersExcel() {
+        const fileInput = document.getElementById('scheduleOfficersExcelInput');
+        const alertBox = document.getElementById('scheduleOfficersExcelStatusAlert');
+        const btn = document.getElementById('btnPreviewScheduleOfficersExcel');
+        const previewContainer = document.getElementById('scheduleOfficersPreviewContainer');
+        const tbody = document.getElementById('scheduleOfficersPreviewTableBody');
+        const countBadge = document.getElementById('officersPreviewCountBadge');
+
+        if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+            alertBox.className = 'mt-2.5 alert alert-warning p-2.5 small mb-0';
+            alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> Silakan pilih berkas Excel (.xlsx) atau CSV terlebih dahulu.';
+            alertBox.classList.remove('d-none');
+            fileInput?.focus();
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('excel_file', fileInput.files[0]);
+        formData.append('_token', @json(csrf_token()));
+
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Membaca...';
+
+        alertBox.className = 'mt-2.5 alert alert-info p-2.5 small mb-0';
+        alertBox.innerHTML = '<span class="spinner-border spinner-border-sm text-primary me-1"></span> Sedang membaca daftar petugas &amp; alokasi jatah dari Excel...';
+        alertBox.classList.remove('d-none');
+
+        fetch(@json(route('admin.schedules.officers.preview-excel', $schedule)), {
+            method: 'POST',
+            body: formData,
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+            }
+        })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.message || 'Gagal membaca berkas Excel.');
+            }
+            return data;
+        })
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau';
+
+            const rows = data.rows || [];
+            tbody.innerHTML = '';
+
+            rows.forEach(item => {
+                const tr = document.createElement('tr');
+                if (!item.is_matched) {
+                    tr.className = 'table-danger';
+                }
+                const costParts = [];
+                if (item.transport_cost !== null && item.transport_cost !== undefined) {
+                    costParts.push('Translok Rp ' + Number(item.transport_cost).toLocaleString('id-ID'));
+                }
+                if (item.perjadin_unit === 'OP' && item.daily_allowance !== null && item.daily_allowance !== undefined) {
+                    costParts.push('Harian Rp ' + Number(item.daily_allowance).toLocaleString('id-ID'));
+                }
+                const skText = [item.sk_number, item.sk_date, item.sk_subject].filter(Boolean).join(' • ') || '-';
+                const statusBadge = item.is_matched
+                    ? '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">Cocok</span>'
+                    : '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">User Tidak Ditemukan</span>';
+
+                tr.innerHTML = `
+                    <td class="text-center fw-semibold">${item.no}</td>
+                    <td>
+                        <div class="fw-bold text-dark">${escapeOfficerExcelHtml(item.officer_name)}</div>
+                        <div class="text-muted">${escapeOfficerExcelHtml(item.nip_id)} &bull; ${escapeOfficerExcelHtml(item.member_type_label)}</div>
+                    </td>
+                    <td class="text-center"><span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill">${escapeOfficerExcelHtml(item.activity_role)}</span></td>
+                    <td class="text-center">${escapeOfficerExcelHtml(item.execution_date || '-')}</td>
+                    <td class="text-center">${escapeOfficerExcelHtml(item.sample_quota)} ${escapeOfficerExcelHtml(item.sample_unit)}</td>
+                    <td class="text-center">
+                        <div class="fw-semibold">${escapeOfficerExcelHtml(item.perjadin_quota)} ${escapeOfficerExcelHtml(item.perjadin_unit)}</div>
+                        <div class="text-muted" style="font-size: 0.68rem;">${escapeOfficerExcelHtml(costParts.join(' | ') || '-')}</div>
+                    </td>
+                    <td>${escapeOfficerExcelHtml(item.destination_location || '-')}</td>
+                    <td style="max-width: 200px;"><div class="text-truncate" title="${escapeOfficerExcelHtml(skText)}">${escapeOfficerExcelHtml(skText)}</div></td>
+                    <td class="text-center">${statusBadge}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            countBadge.textContent = `${rows.length} Baris Terbaca`;
+            previewContainer.classList.remove('d-none');
+
+            if (data.unmatched_count > 0) {
+                alertBox.className = 'mt-2.5 alert alert-warning p-2.5 small mb-0';
+                alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${escapeOfficerExcelHtml(data.message)}`;
+            } else {
+                alertBox.className = 'mt-2.5 alert alert-success p-2.5 small mb-0';
+                alertBox.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i> ${escapeOfficerExcelHtml(data.message)}`;
+            }
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau';
+            alertBox.className = 'mt-2.5 alert alert-danger p-2.5 small mb-0';
+            alertBox.innerHTML = `<i class="bi bi-x-circle-fill text-danger me-1"></i> ${escapeOfficerExcelHtml(err.message)}`;
+        });
+    }
+
+    document.getElementById('importScheduleOfficersExcelForm')?.addEventListener('submit', function() {
+        const btn = document.getElementById('btnSubmitImportScheduleOfficers');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
+        }
+    });
 </script>
 @include('admin.schedules._perjadin_cost_js')
 @endpush

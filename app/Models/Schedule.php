@@ -15,6 +15,16 @@ class Schedule extends Model
     public const UNIT_OP = 'OP';
     public const DEFAULT_TRANSPORT_COST = 170000;
     public const DEFAULT_DAILY_ALLOWANCE = 150000;
+    public const ORIGIN_KANTOR_BPS = 'Kantor BPS Kolaka Utara';
+    public const ORIGIN_WILAYAH_TUGAS = 'Wilayah Tugas Masing-masing';
+
+    public static function originLocationOptions(): array
+    {
+        return [
+            self::ORIGIN_KANTOR_BPS,
+            self::ORIGIN_WILAYAH_TUGAS,
+        ];
+    }
 
     protected $fillable = [
         'title',
@@ -34,6 +44,11 @@ class Schedule extends Model
         'perjadin_unit',
         'transport_cost',
         'daily_allowance',
+        'basis_dipa',
+        'sk_number',
+        'sk_date',
+        'sk_subject',
+        'sk_document_link',
     ];
 
     protected function casts(): array
@@ -45,6 +60,7 @@ class Schedule extends Model
             'perjadin_quota' => 'integer',
             'transport_cost' => 'integer',
             'daily_allowance' => 'integer',
+            'sk_date' => 'date',
         ];
     }
 
@@ -57,7 +73,16 @@ class Schedule extends Model
             return max(0, (int) round((float) $value));
         }
 
-        $digits = preg_replace('/[^0-9]/', '', (string) $value);
+        $trimmed = trim((string) $value);
+        if ($trimmed === '' || $trimmed === '-') {
+            return null;
+        }
+        if (preg_match('/^\d+\.\d{1,2}$/', $trimmed)) {
+            return max(0, (int) round((float) $trimmed));
+        }
+
+        $withoutDecimalComma = preg_replace('/,[0-9]{1,2}$/', '', $trimmed) ?? $trimmed;
+        $digits = preg_replace('/[^0-9]/', '', $withoutDecimalComma);
         if ($digits === '' || $digits === null) {
             return null;
         }
@@ -98,6 +123,60 @@ class Schedule extends Model
             return 'OP (>8 Jam dalam kota)';
         }
         return 'OK (≤8 Jam dalam kota)';
+    }
+
+    public function isDynamicOriginLocation(): bool
+    {
+        return str_contains(strtolower(trim((string) $this->origin_location)), 'wilayah tugas');
+    }
+
+    /**
+     * Resolve lokasi asal perjalanan petugas sesuai opsi jadwal.
+     */
+    public function resolveOfficerOriginLocation(int $userId, ?ScheduleOfficer $slot = null): string
+    {
+        $rawOrigin = trim((string) ($this->origin_location ?? ''));
+        if ($rawOrigin === '') {
+            return self::ORIGIN_KANTOR_BPS;
+        }
+
+        if (!$this->isDynamicOriginLocation()) {
+            return $rawOrigin;
+        }
+
+        if ($this->assignment_id) {
+            $assignmentOfficer = AssignmentOfficer::where('assignment_id', $this->assignment_id)
+                ->where('user_id', $userId)
+                ->first();
+
+            if ($assignmentOfficer) {
+                $destLoc = trim((string) $assignmentOfficer->destination_location);
+                if ($destLoc !== '') {
+                    return $destLoc;
+                }
+
+                $originLoc = trim((string) $assignmentOfficer->origin_location);
+                if ($originLoc !== '' && strtolower($originLoc) !== 'match') {
+                    return $originLoc;
+                }
+            }
+        }
+
+        $user = User::withTrashed()->find($userId);
+        if ($user) {
+            $userOrigin = trim((string) $user->resolved_origin_location);
+            if ($userOrigin !== '') {
+                return $userOrigin;
+            }
+        }
+
+        $slot ??= $this->getOfficerQuotaRecord($userId);
+        $slotDest = trim((string) ($slot?->destination_location ?? ''));
+        if ($slotDest !== '' && !str_contains(strtolower($slotDest), 'wilayah tugas')) {
+            return $slotDest;
+        }
+
+        return self::ORIGIN_WILAYAH_TUGAS;
     }
 
     public function getRouteLocationLabelAttribute(): string
@@ -171,13 +250,14 @@ class Schedule extends Model
                 'slot' => null,
                 'slot_count' => 0,
                 'execution_date' => null,
+                'origin_location' => $this->resolveOfficerOriginLocation($userId),
                 'destination_location' => $this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara'),
                 'transport_cost' => $costs['transport_cost'],
                 'daily_allowance' => $costs['daily_allowance'],
-                'sk_number' => null,
-                'sk_date' => null,
-                'sk_subject' => null,
-                'sk_document_link' => null,
+                'sk_number' => $this->sk_number,
+                'sk_date' => $this->sk_date?->format('Y-m-d'),
+                'sk_subject' => $this->sk_subject,
+                'sk_document_link' => $this->sk_document_link,
             ];
         }
 
@@ -199,6 +279,7 @@ class Schedule extends Model
                 'slot' => null,
                 'slot_count' => 0,
                 'execution_date' => null,
+                'origin_location' => $this->resolveOfficerOriginLocation($userId),
                 'destination_location' => $this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara'),
                 'transport_cost' => $this->transport_cost,
                 'daily_allowance' => $this->daily_allowance,
@@ -226,13 +307,14 @@ class Schedule extends Model
             'slot' => $currentSlot,
             'slot_count' => $activeRows->count(),
             'execution_date' => $currentSlot?->execution_date?->format('Y-m-d'),
+            'origin_location' => $this->resolveOfficerOriginLocation($userId, $currentSlot),
             'destination_location' => $currentSlot?->resolvedDestinationLocation() ?? ($this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara')),
             'transport_cost' => $currentSlot?->resolvedTransportCost() ?? $this->transport_cost,
             'daily_allowance' => $currentSlot?->resolvedDailyAllowance() ?? $this->daily_allowance,
-            'sk_number' => $currentSlot?->sk_number,
-            'sk_date' => $currentSlot?->sk_date?->format('Y-m-d'),
-            'sk_subject' => $currentSlot?->sk_subject,
-            'sk_document_link' => $currentSlot?->sk_document_link,
+            'sk_number' => $currentSlot?->sk_number ?: $this->sk_number,
+            'sk_date' => ($currentSlot?->sk_date ?? $this->sk_date)?->format('Y-m-d'),
+            'sk_subject' => $currentSlot?->sk_subject ?: $this->sk_subject,
+            'sk_document_link' => $currentSlot?->sk_document_link ?: $this->sk_document_link,
         ];
     }
 

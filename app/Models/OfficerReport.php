@@ -217,7 +217,14 @@ class OfficerReport extends Model
             $slot = $this->user_id ? $this->schedule->getOfficerQuotaRecord((int) $this->user_id) : null;
             $unit = strtoupper((string) ($slot?->perjadin_unit ?? $this->schedule->perjadin_unit ?? ''));
             if (in_array($unit, [Schedule::UNIT_OK, Schedule::UNIT_OP], true)) {
-                $originLoc = trim((string) ($this->origin_location ?: ($this->schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara')));
+                $rawOrigin = trim((string) ($this->origin_location ?: ''));
+                if ($rawOrigin === '' || str_contains(strtolower($rawOrigin), 'wilayah tugas')) {
+                    $originLoc = $this->user_id
+                        ? $this->schedule->resolveOfficerOriginLocation((int) $this->user_id, $slot)
+                        : ($this->schedule->origin_location ?: Schedule::ORIGIN_KANTOR_BPS);
+                } else {
+                    $originLoc = $rawOrigin;
+                }
                 $destLoc = trim((string) ($this->destination_location ?: ($slot?->resolvedDestinationLocation($this->schedule) ?? ($this->display_location ?: 'Lokasi Tugas'))));
                 $transport = $slot?->resolvedTransportCost($this->schedule)
                     ?? $this->schedule->transport_cost

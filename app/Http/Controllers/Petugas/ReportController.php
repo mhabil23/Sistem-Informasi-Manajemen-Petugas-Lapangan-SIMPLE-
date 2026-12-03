@@ -9,6 +9,7 @@ use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
 use App\Models\OfficerReport;
 use App\Models\ReportAttachment;
+use App\Models\Schedule;
 use App\Services\GoogleSheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -81,7 +82,7 @@ class ReportController extends Controller
             $isLocked = $info['is_locked'];
 
             $dest = $info['destination_location'] ?: ($s->destination_location ?: ($s->location ?: 'Kabupaten Kolaka Utara'));
-            $origin = $s->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara';
+            $origin = $info['origin_location'] ?? $s->resolveOfficerOriginLocation($userId);
 
             // Narasi otomatis menyesuaikan satuan OK vs OP
             if ($unit === 'OP') {
@@ -230,7 +231,7 @@ class ReportController extends Controller
             'activity_date' => $activityDate,
             'activity_title' => $validated['activity_title'],
             'activity_location' => $validated['activity_location'] ?? null,
-            'origin_location' => $validated['origin_location'] ?? ($schedule?->origin_location ?? 'Kantor BPS Kabupaten Kolaka Utara'),
+            'origin_location' => $validated['origin_location'] ?? ($schedule ? $schedule->resolveOfficerOriginLocation(Auth::id()) : Schedule::ORIGIN_KANTOR_BPS),
             'destination_location' => $validated['destination_location'] ?? ($scheduleOfficerInfo['destination_location'] ?? ($schedule?->destination_location ?? ($validated['activity_location'] ?? null))),
             'work_description' => $validated['work_description'],
             'obstacles' => $validated['obstacles'] ?? null,
@@ -423,7 +424,7 @@ class ReportController extends Controller
             'activity_date' => $activityDate,
             'activity_title' => $validated['activity_title'],
             'activity_location' => $validated['activity_location'] ?? $report->activity_location,
-            'origin_location' => $validated['origin_location'] ?? ($schedule?->origin_location ?? $report->origin_location),
+            'origin_location' => $validated['origin_location'] ?? ($schedule ? $schedule->resolveOfficerOriginLocation(Auth::id()) : $report->origin_location),
             'destination_location' => $validated['destination_location'] ?? ($schedule?->destination_location ?? $report->destination_location),
             'assignment_id' => !empty($validated['assignment_id']) ? (int) $validated['assignment_id'] : null,
             'schedule_id' => $newScheduleId ?: $report->schedule_id,
