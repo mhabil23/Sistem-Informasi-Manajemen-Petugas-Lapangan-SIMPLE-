@@ -91,11 +91,14 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
     Route::post('/schedules/preview-excel', [\App\Http\Controllers\Admin\ScheduleController::class, 'previewExcel'])->name('schedules.preview-excel');
     Route::post('/schedules/import-excel', [\App\Http\Controllers\Admin\ScheduleController::class, 'importExcel'])->name('schedules.import-excel');
     Route::post('/schedules', [\App\Http\Controllers\Admin\ScheduleController::class, 'store'])->name('schedules.store');
+    Route::post('/schedules/{schedule}/duplicate', [\App\Http\Controllers\Admin\ScheduleController::class, 'duplicate'])->name('schedules.duplicate');
     Route::put('/schedules/{schedule}', [\App\Http\Controllers\Admin\ScheduleController::class, 'update'])->name('schedules.update');
     Route::delete('/schedules/{schedule}', [\App\Http\Controllers\Admin\ScheduleController::class, 'destroy'])->name('schedules.destroy');
 
     // Manajemen Petugas & Jatah Jadwal (Schedule Officers)
+    Route::get('/schedules/{schedule}/officers/export', [\App\Http\Controllers\Admin\ScheduleController::class, 'exportOfficers'])->name('schedules.officers.export');
     Route::post('/schedules/{schedule}/officers', [\App\Http\Controllers\Admin\ScheduleController::class, 'addOfficers'])->name('schedules.officers.store');
+    Route::post('/schedules/{schedule}/officers/{scheduleOfficer}/duplicate', [\App\Http\Controllers\Admin\ScheduleController::class, 'duplicateOfficer'])->name('schedules.officers.duplicate');
     Route::put('/schedules/{schedule}/officers/{scheduleOfficer}', [\App\Http\Controllers\Admin\ScheduleController::class, 'updateOfficerQuota'])->name('schedules.officers.update');
     Route::patch('/schedules/{schedule}/officers/{scheduleOfficer}/toggle-active', [\App\Http\Controllers\Admin\ScheduleController::class, 'toggleOfficerActive'])->name('schedules.officers.toggle-active');
     Route::delete('/schedules/{schedule}/officers/{scheduleOfficer}', [\App\Http\Controllers\Admin\ScheduleController::class, 'removeOfficer'])->name('schedules.officers.destroy');

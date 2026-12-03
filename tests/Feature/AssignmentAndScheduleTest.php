@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
+use App\Models\OfficerReport;
 use App\Models\Schedule;
+use App\Models\ScheduleOfficer;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -29,6 +31,8 @@ class AssignmentAndScheduleTest extends TestCase
         $response->assertSee('Kegiatan');
         $response->assertSee('kegiatan terdaftar');
         $response->assertSee('Buat Kegiatan Baru');
+        $response->assertDontSee('-- Status Tampil (Petugas) --');
+        $response->assertDontSee('name="visibility_status"', false);
     }
 
     public function test_admin_can_create_assignment(): void
@@ -117,7 +121,7 @@ class AssignmentAndScheduleTest extends TestCase
             'status' => 'scheduled',
             'sample_quota' => 30,
             'sample_unit' => 'Rumah Tangga',
-            'perjadin_quota' => 2,
+            'perjadin_quota' => 1,
             'perjadin_unit' => 'OK',
         ]);
 
@@ -129,7 +133,7 @@ class AssignmentAndScheduleTest extends TestCase
             'destination_location' => 'Kecamatan Lasusua',
             'sample_quota' => 30,
             'sample_unit' => 'Rumah Tangga',
-            'perjadin_quota' => 2,
+            'perjadin_quota' => 1,
             'perjadin_unit' => 'OK',
         ]);
 
@@ -162,7 +166,7 @@ class AssignmentAndScheduleTest extends TestCase
         // Test alokasi & manajemen jatah per petugas pada jadwal
         $scheduleOfficer = \App\Models\ScheduleOfficer::where('schedule_id', $createdSchedule->id)->where('user_id', $officer->id)->firstOrFail();
         $this->assertEquals(30, $scheduleOfficer->sample_quota);
-        $this->assertEquals(2, $scheduleOfficer->perjadin_quota);
+        $this->assertEquals(1, $scheduleOfficer->perjadin_quota);
 
         // Test Admin mengubah / meng-nol-kan (0) jatah petugas saat organik batal turun
         $zeroQuotaResponse = $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$createdSchedule, $scheduleOfficer]), [
@@ -931,7 +935,7 @@ class AssignmentAndScheduleTest extends TestCase
             'officer_group' => 'all_ppl',
             'sample_quota' => 10,
             'sample_unit' => 'Rumah Tangga',
-            'perjadin_quota' => 2,
+            'perjadin_quota' => 1,
             'perjadin_unit' => 'OK',
         ]);
 
@@ -1001,7 +1005,7 @@ class AssignmentAndScheduleTest extends TestCase
             'location' => 'Kecamatan Lasusua',
             'sample_quota' => 15,
             'sample_unit' => 'Rumah Tangga',
-            'perjadin_quota' => 3,
+            'perjadin_quota' => 0,
             'perjadin_unit' => 'OK',
             'sync_to_officers' => '1',
         ]);
@@ -1012,7 +1016,7 @@ class AssignmentAndScheduleTest extends TestCase
 
         $so = \App\Models\ScheduleOfficer::where('schedule_id', $schedule->id)->where('user_id', $officer->id)->first();
         $this->assertEquals(15, $so->sample_quota);
-        $this->assertEquals(3, $so->perjadin_quota);
+        $this->assertEquals(0, $so->perjadin_quota);
     }
 
     public function test_admin_can_create_schedule_selecting_officer_group_without_individual_officer(): void
@@ -1310,5 +1314,481 @@ class AssignmentAndScheduleTest extends TestCase
             'destination_location' => null,
             'activity_role' => null,
         ]);
+    }
+
+    public function test_admin_and_petugas_five_post_tita_revisions_work_end_to_end(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Admin Perjadin',
+            'username' => 'admin_perjadin',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $petugas = User::factory()->create([
+            'name' => 'Petugas Perjadin Ganda',
+            'username' => 'petugas_perjadin_ganda',
+            'role' => 'petugas',
+            'district' => 'Lasusua',
+            'status' => 'active',
+        ]);
+
+        $assignment = Assignment::create([
+            'title' => 'Survei Revisi Perjadin Terintegrasi',
+            'status' => 'ongoing',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-20',
+            'location' => 'Kabupaten Kolaka Utara',
+            'created_by' => $admin->id,
+        ]);
+
+        $storeScheduleRes = $this->actingAs($admin)->post(route('admin.schedules.store'), [
+            'title' => 'Pendataan Lapangan Revisi',
+            'assignment_id' => $assignment->id,
+            'officer_ids' => [$petugas->id],
+            'start_time' => '2026-12-10 08:00:00',
+            'end_time' => '2026-12-15 17:00:00',
+            'origin_location' => 'Kantor BPS Kolaka Utara',
+            'destination_location' => 'Kecamatan Lasusua',
+            'status' => 'scheduled',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OK',
+        ]);
+        $storeScheduleRes->assertRedirect(route('admin.schedules.index'));
+
+        /** @var Schedule $schedule */
+        $schedule = Schedule::where('title', 'Pendataan Lapangan Revisi')->firstOrFail();
+        $this->assertSame(170000, $schedule->transport_cost);
+        $this->assertNull($schedule->daily_allowance);
+
+        /** @var ScheduleOfficer $officerRow */
+        $officerRow = ScheduleOfficer::where('schedule_id', $schedule->id)
+            ->where('user_id', $petugas->id)
+            ->firstOrFail();
+
+        // Revision 1, 2, 3, 5: OP defaults (170.000 & 150.000), then custom OP edit, destination, execution_date, and SK basis
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'sample_quota' => 5,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OP',
+        ])->assertRedirect();
+
+        $officerRow->refresh();
+        $this->assertSame(170000, $officerRow->transport_cost);
+        $this->assertSame(150000, $officerRow->daily_allowance);
+
+        // Switch to 0 quota without SK fields (allowed when perjadin_quota == 0)
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'sample_quota' => 0,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 0,
+            'perjadin_unit' => 'OK',
+            'transport_cost' => '',
+        ])->assertRedirect();
+
+        $officerRow->refresh();
+        $this->assertSame(0, $officerRow->perjadin_quota);
+        $this->assertSame(170000, $officerRow->transport_cost);
+        $this->assertNull($officerRow->daily_allowance);
+
+        // Full update with OP custom costs, execution_date, destination_location, SK number/date/subject/link
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'execution_date' => '2026-12-12',
+            'sample_quota' => 10,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OP',
+            'transport_cost' => 'Rp. 185.000',
+            'daily_allowance' => 'Rp. 160.000',
+            'destination_location' => 'Kecamatan Batu Putih',
+            'sk_number' => 'SK-74080/01/2026',
+            'sk_date' => '2026-12-01',
+            'sk_subject' => 'Penugasan Survei Lapangan Khusus',
+            'sk_document_link' => 'https://drive.google.com/file/d/sk-perjadin-test',
+        ])->assertRedirect();
+
+        $officerRow->refresh();
+        $this->assertSame('2026-12-12', $officerRow->execution_date?->format('Y-m-d'));
+        $this->assertSame('Kecamatan Batu Putih', $officerRow->destination_location);
+        $this->assertSame(185000, $officerRow->transport_cost);
+        $this->assertSame(160000, $officerRow->daily_allowance);
+        $this->assertSame('SK-74080/01/2026', $officerRow->sk_number);
+        $this->assertSame('Penugasan Survei Lapangan Khusus', $officerRow->sk_subject);
+        $this->assertSame('https://drive.google.com/file/d/sk-perjadin-test', $officerRow->sk_document_link);
+
+        $detailRes = $this->actingAs($admin)->get(route('admin.schedules.show', $schedule));
+        $detailRes->assertOk();
+        $detailRes->assertSee('Kecamatan Batu Putih');
+        $detailRes->assertSee('185.000');
+        $detailRes->assertSee('160.000');
+        $detailRes->assertSee('SK-74080/01/2026');
+
+        // Revision 4: Duplicate officer row on Detail Jadwal -> 2 rows stored in DB -> Petugas quota 0/2
+        $dupOfficerRes = $this->actingAs($admin)->post(route('admin.schedules.officers.duplicate', [$schedule, $officerRow]));
+        $dupOfficerRes->assertRedirect();
+
+        $this->assertSame(2, ScheduleOfficer::where('schedule_id', $schedule->id)->where('user_id', $petugas->id)->count());
+
+        $schedule->load(['scheduleOfficers', 'reports']);
+        $infoInitial = $schedule->getOfficerPerjadinInfo($petugas->id);
+        $this->assertSame(2, $infoInitial['quota']);
+        $this->assertSame(0, $infoInitial['used']);
+        $this->assertSame(2, $infoInitial['remaining']);
+        $this->assertFalse($infoInitial['is_locked']);
+
+        $petugasSchedRes = $this->actingAs($petugas)->get(route('petugas.schedules.index'));
+        $petugasSchedRes->assertOk();
+        $petugasSchedRes->assertSee('Kuota: 0/2 OP');
+        $petugasSchedRes->assertSee('Kecamatan Batu Putih');
+        $petugasSchedRes->assertSee('SK-74080/01/2026');
+        $petugasSchedRes->assertSee('Buka Dokumen SK');
+
+        $petugasReportIndexRes = $this->actingAs($petugas)->get(route('petugas.reports.index'));
+        $petugasReportIndexRes->assertOk();
+        $petugasReportIndexRes->assertSee('Kuota: 0/2');
+
+        // Submit Report #1 and Report #2 up to 2/2, then #3 must be blocked
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            $submitRes = $this->actingAs($petugas)->post(route('petugas.reports.store'), [
+                'assignment_id' => $assignment->id,
+                'schedule_id' => $schedule->id,
+                'activity_title' => "Pendataan Lapangan Revisi #{$attempt}",
+                'activity_date' => '2026-12-12',
+                'signing_date' => '2026-12-12',
+                'signing_city' => 'Lasusua',
+                'work_description' => "Laporan ke-{$attempt} berjalan lancar.",
+                'action_type' => 'submitted',
+                'skip_photo_for_testing' => 1,
+            ]);
+            $submitRes->assertRedirect();
+        }
+
+        $firstReport = \App\Models\OfficerReport::where('schedule_id', $schedule->id)->where('user_id', $petugas->id)->firstOrFail();
+        $this->assertSame('Kecamatan Batu Putih', $firstReport->destination_location);
+        $resolvedExpenses = $firstReport->resolved_expense_items;
+        $this->assertCount(2, $resolvedExpenses);
+        $this->assertSame(185000, $resolvedExpenses[0]['amount']);
+        $this->assertSame(160000, $resolvedExpenses[1]['amount']);
+
+        $blockedRes = $this->actingAs($petugas)->post(route('petugas.reports.store'), [
+            'assignment_id' => $assignment->id,
+            'schedule_id' => $schedule->id,
+            'activity_title' => 'Pendataan Lapangan Revisi #3',
+            'activity_date' => '2026-12-12',
+            'signing_date' => '2026-12-12',
+            'signing_city' => 'Lasusua',
+            'work_description' => 'Seharusnya ditolak karena kuota 2/2 habis.',
+            'action_type' => 'submitted',
+            'skip_photo_for_testing' => 1,
+        ]);
+        $blockedRes->assertSessionHas('error');
+        $this->assertSame(2, \App\Models\OfficerReport::where('schedule_id', $schedule->id)->where('user_id', $petugas->id)->count());
+
+        // Admin duplicates the schedule from Menu Jadwal Kegiatan
+        $dupSchedRes = $this->actingAs($admin)->post(route('admin.schedules.duplicate', $schedule));
+        $dupSchedRes->assertRedirect();
+
+        $duplicatedSchedule = Schedule::where('title', 'Pendataan Lapangan Revisi (Duplikat)')->firstOrFail();
+        $this->assertSame(2, $duplicatedSchedule->scheduleOfficers()->where('user_id', $petugas->id)->count());
+    }
+
+    public function test_assign_officer_modal_has_no_role_preselected_by_default(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Admin Role Default',
+            'username' => 'admin_role_default',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $assignment = Assignment::create([
+            'title' => 'Survei Tanpa Default Role',
+            'status' => 'ongoing',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-10',
+            'location' => 'Kabupaten Kolaka Utara',
+            'created_by' => $admin->id,
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.assignments.show', $assignment));
+        $response->assertOk();
+
+        $html = $response->getContent();
+        preg_match_all('/<input[^>]*class="[^"]*assign-role-checkbox[^"]*"[^>]*>/i', $html, $matches);
+        $this->assertNotEmpty($matches[0]);
+        foreach ($matches[0] as $inputTag) {
+            $this->assertDoesNotMatchRegularExpression('/\bchecked\b/i', $inputTag);
+        }
+    }
+
+    public function test_admin_can_export_schedule_officers_to_excel(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Admin Export Jadwal',
+            'username' => 'admin_export_jadwal',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $mitra = User::factory()->create([
+            'name' => 'Abd. Muis Export',
+            'username' => 'abd_muis_export',
+            'nik' => '740822020032',
+            'role' => 'petugas',
+            'district' => 'Lasusua',
+            'status' => 'active',
+        ]);
+
+        $organik = User::factory()->create([
+            'name' => 'Tri Organik Export',
+            'username' => 'tri_organik_export',
+            'nik' => '199002122019031001',
+            'role' => 'pegawai',
+            'district' => 'BPS Kolaka Utara',
+            'status' => 'active',
+        ]);
+
+        $assignment = Assignment::create([
+            'title' => 'Sensua Ekonomi Export Test',
+            'status' => 'ongoing',
+            'start_date' => '2026-11-16',
+            'end_date' => '2026-11-30',
+            'location' => 'Lasusua',
+            'created_by' => $admin->id,
+        ]);
+
+        $schedule = Schedule::create([
+            'title' => 'Pelatihan Export',
+            'assignment_id' => $assignment->id,
+            'start_time' => '2026-11-17 08:30:00',
+            'end_time' => '2026-11-17 11:30:00',
+            'location' => 'Kantor BPS Kolaka Utara → Kantor BPS kolut',
+            'origin_location' => 'Kantor BPS Kolaka Utara',
+            'destination_location' => 'Kantor BPS kolut',
+            'status' => 'scheduled',
+            'sample_quota' => 5,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OP',
+            'transport_cost' => 170000,
+            'daily_allowance' => 150000,
+        ]);
+
+        ScheduleOfficer::create([
+            'schedule_id' => $schedule->id,
+            'user_id' => $mitra->id,
+            'member_type' => 'mitra',
+            'activity_role' => 'PPL',
+            'execution_date' => '2026-11-18',
+            'sample_quota' => 10,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OP',
+            'transport_cost' => 170000,
+            'daily_allowance' => 150000,
+            'destination_location' => 'Lasusua',
+            'sk_number' => 'SK-01/74080/2026',
+            'sk_date' => '2026-11-10',
+            'sk_subject' => 'Penugasan Pelatihan Export',
+            'sk_document_link' => 'https://drive.google.com/file/d/export-test',
+            'is_active' => true,
+        ]);
+
+        ScheduleOfficer::create([
+            'schedule_id' => $schedule->id,
+            'user_id' => $organik->id,
+            'member_type' => 'organik',
+            'activity_role' => 'PML',
+            'sample_quota' => 0,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 0,
+            'perjadin_unit' => 'OK',
+            'transport_cost' => 170000,
+            'daily_allowance' => null,
+            'destination_location' => 'Kantor BPS kolut',
+            'is_active' => true,
+        ]);
+
+        // Show page renders Download Excel button for admin
+        $showRes = $this->actingAs($admin)->get(route('admin.schedules.show', $schedule));
+        $showRes->assertOk();
+        $showRes->assertSee('Download Excel');
+        $showRes->assertSee(route('admin.schedules.officers.export', $schedule));
+
+        // Petugas cannot access admin officer export route
+        $this->actingAs($mitra)
+            ->get(route('admin.schedules.officers.export', $schedule))
+            ->assertRedirect(route('petugas.dashboard'));
+
+        // Admin exports valid XLSX containing all allocated officer rows
+        $exportRes = $this->actingAs($admin)->get(route('admin.schedules.officers.export', $schedule));
+        $exportRes->assertOk();
+        $exportRes->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertStringContainsString('Daftar_Petugas_pelatihan_export.xlsx', (string) $exportRes->headers->get('Content-Disposition'));
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'test_exp_officers_') . '.xlsx';
+        file_put_contents($tmpPath, $exportRes->streamedContent());
+
+        try {
+            $rawRows = app(\App\Services\SimpleExcelParser::class)->getRawXlsxRows($tmpPath);
+            $this->assertCount(3, $rawRows); // 1 header + 2 officer rows
+            $this->assertSame('Nama Petugas', $rawRows[0]['B'] ?? null);
+            $this->assertSame('Lokasi Tujuan Perjalanan', $rawRows[0]['N'] ?? null);
+            $this->assertSame('Link Dokumen SK', $rawRows[0]['R'] ?? null);
+
+            $this->assertSame('Abd. Muis Export', $rawRows[1]['B'] ?? null);
+            $this->assertSame('740822020032', $rawRows[1]['C'] ?? null);
+            $this->assertSame('Mitra', $rawRows[1]['D'] ?? null);
+            $this->assertSame('PPL', $rawRows[1]['E'] ?? null);
+            $this->assertSame('2026-11-18', $rawRows[1]['G'] ?? null);
+            $this->assertSame('10', $rawRows[1]['H'] ?? null);
+            $this->assertSame('OP', $rawRows[1]['K'] ?? null);
+            $this->assertSame('170000', $rawRows[1]['L'] ?? null);
+            $this->assertSame('150000', $rawRows[1]['M'] ?? null);
+            $this->assertSame('Lasusua', $rawRows[1]['N'] ?? null);
+            $this->assertSame('SK-01/74080/2026', $rawRows[1]['O'] ?? null);
+            $this->assertSame('https://drive.google.com/file/d/export-test', $rawRows[1]['R'] ?? null);
+
+            $this->assertSame('Tri Organik Export', $rawRows[2]['B'] ?? null);
+            $this->assertSame('Organik', $rawRows[2]['D'] ?? null);
+            $this->assertSame('PML', $rawRows[2]['E'] ?? null);
+            $this->assertSame('OK', $rawRows[2]['K'] ?? null);
+            $this->assertSame('170000', $rawRows[2]['L'] ?? null);
+            $this->assertSame('-', $rawRows[2]['M'] ?? null);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
+
+    public function test_admin_schedules_index_defaults_to_latest_created_and_supports_sort_filter(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Admin Sort Agenda',
+            'username' => 'admin_sort_agenda',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $earlier = Schedule::create([
+            'title' => 'Agenda Lama Start Desember',
+            'start_time' => '2026-12-20 08:00:00',
+            'end_time' => '2026-12-20 12:00:00',
+            'location' => 'Lasusua',
+            'status' => 'scheduled',
+        ]);
+        Schedule::where('id', $earlier->id)->update(['created_at' => now()->subDays(2)]);
+
+        $newest = Schedule::create([
+            'title' => 'Agenda Baru Start November',
+            'start_time' => '2026-11-05 08:00:00',
+            'end_time' => '2026-11-05 12:00:00',
+            'location' => 'Lasusua',
+            'status' => 'scheduled',
+        ]);
+        Schedule::where('id', $newest->id)->update(['created_at' => now()]);
+
+        // Default index should put last-created agenda first
+        $defaultRes = $this->actingAs($admin)->get(route('admin.schedules.index'));
+        $defaultRes->assertOk();
+        $defaultRes->assertSeeInOrder(['Agenda Baru Start November', 'Agenda Lama Start Desember']);
+
+        // Selecting sort=oldest_created reverses order
+        $oldestRes = $this->actingAs($admin)->get(route('admin.schedules.index', ['sort' => 'oldest_created']));
+        $oldestRes->assertOk();
+        $oldestRes->assertSeeInOrder(['Agenda Lama Start Desember', 'Agenda Baru Start November']);
+
+        // Selecting sort=start_desc orders by start_time descending
+        $startDescRes = $this->actingAs($admin)->get(route('admin.schedules.index', ['sort' => 'start_desc']));
+        $startDescRes->assertOk();
+        $startDescRes->assertSeeInOrder(['Agenda Lama Start Desember', 'Agenda Baru Start November']);
+    }
+
+    public function test_perjadin_quota_is_restricted_to_zero_and_one(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Admin Batas Perjadin',
+            'username' => 'admin_batas_perjadin',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $officer = User::factory()->create([
+            'name' => 'Petugas Batas Perjadin',
+            'username' => 'petugas_batas_perjadin',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+
+        // Store rejects > 1
+        $this->actingAs($admin)->post(route('admin.schedules.store'), [
+            'title' => 'Jadwal Melebihi Batas Perjadin',
+            'start_time' => '2026-12-10 08:00:00',
+            'end_time' => '2026-12-10 17:00:00',
+            'origin_location' => 'Kantor BPS Kolaka Utara',
+            'destination_location' => 'Lasusua',
+            'status' => 'scheduled',
+            'perjadin_quota' => 2,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasErrors('perjadin_quota');
+
+        $schedule = Schedule::create([
+            'title' => 'Jadwal Valid 0 atau 1',
+            'start_time' => '2026-12-10 08:00:00',
+            'end_time' => '2026-12-10 17:00:00',
+            'location' => 'Lasusua',
+            'status' => 'scheduled',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OK',
+        ]);
+
+        $officerRow = ScheduleOfficer::create([
+            'schedule_id' => $schedule->id,
+            'user_id' => $officer->id,
+            'sample_quota' => 1,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 1,
+            'perjadin_unit' => 'OK',
+            'is_active' => true,
+        ]);
+
+        // Update header & update officer quota reject > 1 and < 0
+        $this->actingAs($admin)->put(route('admin.schedules.update', $schedule), [
+            'title' => 'Jadwal Valid 0 atau 1',
+            'start_time' => '2026-12-10 08:00:00',
+            'end_time' => '2026-12-10 17:00:00',
+            'status' => 'scheduled',
+            'perjadin_quota' => 2,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasErrors('perjadin_quota');
+
+        $this->actingAs($admin)->post(route('admin.schedules.officers.store', $schedule), [
+            'officer_mode' => 'specific',
+            'user_id' => $officer->id,
+            'perjadin_quota' => 2,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasErrors('perjadin_quota');
+
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'sample_quota' => 2,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 2,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasErrors('perjadin_quota');
+
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'sample_quota' => 2,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => -1,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasErrors('perjadin_quota');
+
+        // 0 and 1 remain accepted cleanly
+        $this->actingAs($admin)->put(route('admin.schedules.officers.update', [$schedule, $officerRow]), [
+            'sample_quota' => 0,
+            'sample_unit' => 'Rumah Tangga',
+            'perjadin_quota' => 0,
+            'perjadin_unit' => 'OK',
+        ])->assertSessionHasNoErrors();
     }
 }

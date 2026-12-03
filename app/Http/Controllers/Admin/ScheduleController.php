@@ -130,7 +130,15 @@ class ScheduleController extends Controller
         $totalInProgress = Schedule::where('status', 'in_progress')->count();
         $totalCompleted = Schedule::where('status', 'completed')->count();
 
-        $schedules = $query->orderBy('start_time', 'asc')->paginate(10)->withQueryString();
+        $sort = $request->input('sort', 'latest_created');
+        match ($sort) {
+            'oldest_created' => $query->orderBy('created_at', 'asc')->orderBy('id', 'asc'),
+            'start_asc' => $query->orderBy('start_time', 'asc')->orderBy('id', 'desc'),
+            'start_desc' => $query->orderBy('start_time', 'desc')->orderBy('id', 'desc'),
+            default => $query->orderBy('created_at', 'desc')->orderBy('id', 'desc'),
+        };
+
+        $schedules = $query->paginate(10)->withQueryString();
 
         $assignments = Assignment::orderBy('title')->get();
         $agendaItems = Schedule::select('title', 'assignment_id')->distinct()->orderBy('title')->get();
@@ -171,8 +179,10 @@ class ScheduleController extends Controller
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
-            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
+            'transport_cost' => ['nullable', 'string', 'max:30'],
+            'daily_allowance' => ['nullable', 'string', 'max:30'],
             'basis_dipa' => ['nullable', 'string', 'max:1000'],
             'st_number' => ['nullable', 'string', 'max:150'],
             'st_date' => ['nullable', 'date'],
@@ -182,6 +192,8 @@ class ScheduleController extends Controller
             'start_time.required' => 'Waktu mulai kegiatan wajib diisi.',
             'end_time.required' => 'Waktu selesai kegiatan wajib diisi.',
             'end_time.after' => 'Waktu selesai harus setelah waktu mulai.',
+            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
+            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
         $validated['origin_location'] = !empty($validated['origin_location']) ? trim($validated['origin_location']) : 'Kantor BPS Kabupaten Kolaka Utara';
@@ -189,10 +201,13 @@ class ScheduleController extends Controller
         $validated['location'] = $validated['destination_location'] ? ($validated['origin_location'] . ' → ' . $validated['destination_location']) : $validated['origin_location'];
 
         $validated['officer_status'] = $validated['officer_status'] ?? 'active';
-        $validated['sample_quota'] = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
-        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
-        $validated['perjadin_quota'] = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
-        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
+        $validated['sample_quota'] = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : 0;
+        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : 'Rumah Tangga';
+        $validated['perjadin_quota'] = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : 1;
+        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : 'OK';
+        $costPayload = $this->resolvePerjadinCostPayload($request, $validated['perjadin_unit']);
+        $validated['transport_cost'] = $costPayload['transport_cost'];
+        $validated['daily_allowance'] = $costPayload['daily_allowance'];
 
         $schedule = Schedule::create($validated);
 
@@ -240,20 +255,19 @@ class ScheduleController extends Controller
             $isOrganik = in_array($u->role, ['pegawai', 'admin', 'pimpinan'], true);
             $memberType = $isOrganik ? 'organik' : 'mitra';
             $activityRole = $userRolesMap[$uId] ?? ($isOrganik ? 'PML' : 'PPL');
-            ScheduleOfficer::updateOrInsert(
-                ['schedule_id' => $schedule->id, 'user_id' => $uId],
-                [
-                    'member_type' => $memberType,
-                    'activity_role' => $activityRole,
-                    'sample_quota' => $schedule->sample_quota ?? 0,
-                    'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
-                    'perjadin_quota' => $schedule->perjadin_quota ?? 1,
-                    'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
-                    'is_active' => true,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
+            ScheduleOfficer::create([
+                'schedule_id' => $schedule->id,
+                'user_id' => $uId,
+                'member_type' => $memberType,
+                'activity_role' => $activityRole,
+                'sample_quota' => $schedule->sample_quota ?? 0,
+                'sample_unit' => $schedule->sample_unit ?? 'Rumah Tangga',
+                'perjadin_quota' => $schedule->perjadin_quota ?? 1,
+                'perjadin_unit' => $schedule->perjadin_unit ?? 'OK',
+                'transport_cost' => $schedule->transport_cost,
+                'daily_allowance' => $schedule->daily_allowance,
+                'is_active' => true,
+            ]);
         }
 
         if ($this->sheetService->isConfigured()) {
@@ -302,8 +316,13 @@ class ScheduleController extends Controller
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
-            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
+            'transport_cost' => ['nullable', 'string', 'max:30'],
+            'daily_allowance' => ['nullable', 'string', 'max:30'],
+        ], [
+            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
+            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
         if (!empty($validated['origin_location']) || !empty($validated['destination_location'])) {
@@ -319,6 +338,9 @@ class ScheduleController extends Controller
         $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
         $validated['perjadin_quota'] = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
         $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
+        $costPayload = $this->resolvePerjadinCostPayload($request, $validated['perjadin_unit'], $schedule);
+        $validated['transport_cost'] = $costPayload['transport_cost'];
+        $validated['daily_allowance'] = $costPayload['daily_allowance'];
 
         $schedule->update($validated);
 
@@ -329,6 +351,8 @@ class ScheduleController extends Controller
                 'sample_unit' => $validated['sample_unit'],
                 'perjadin_quota' => $validated['perjadin_quota'],
                 'perjadin_unit' => $validated['perjadin_unit'],
+                'transport_cost' => $validated['transport_cost'],
+                'daily_allowance' => $validated['daily_allowance'],
                 'updated_at' => now(),
             ]);
         }
@@ -586,14 +610,24 @@ class ScheduleController extends Controller
             'user_id' => ['nullable', 'exists:users,id'],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
-            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
+            'transport_cost' => ['nullable', 'string', 'max:30'],
+            'daily_allowance' => ['nullable', 'string', 'max:30'],
+            'execution_date' => ['nullable', 'date'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
+        ], [
+            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
+            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
         $sampleQuota = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
         $sampleUnit = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($schedule->sample_unit ?? 'Rumah Tangga');
         $perjadinQuota = isset($validated['perjadin_quota']) ? (int) $validated['perjadin_quota'] : ($schedule->perjadin_quota ?? 1);
         $perjadinUnit = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($schedule->perjadin_unit ?? 'OK');
+        $costPayload = $this->resolvePerjadinCostPayload($request, $perjadinUnit, $schedule);
+        $execDate = !empty($validated['execution_date']) ? Carbon::parse($validated['execution_date'])->toDateString() : null;
+        $destLoc = !empty($validated['destination_location']) ? trim($validated['destination_location']) : null;
 
         $targetUserIds = [];
         $userRolesMap = [];
@@ -625,19 +659,33 @@ class ScheduleController extends Controller
             $memberType = $isOrganik ? 'organik' : 'mitra';
             $activityRole = $userRolesMap[$uId] ?? ($isOrganik ? 'PML' : 'PPL');
 
-            ScheduleOfficer::updateOrInsert(
-                ['schedule_id' => $schedule->id, 'user_id' => $uId],
-                [
-                    'member_type' => $memberType,
-                    'activity_role' => $activityRole,
-                    'sample_quota' => $sampleQuota,
-                    'sample_unit' => $sampleUnit,
-                    'perjadin_quota' => $perjadinQuota,
-                    'perjadin_unit' => $perjadinUnit,
-                    'is_active' => true,
-                    'updated_at' => now(),
-                ]
-            );
+            $existingRow = ScheduleOfficer::where('schedule_id', $schedule->id)
+                ->where('user_id', $uId)
+                ->orderBy('id')
+                ->first();
+
+            $payload = [
+                'member_type' => $memberType,
+                'activity_role' => $activityRole,
+                'sample_quota' => $sampleQuota,
+                'sample_unit' => $sampleUnit,
+                'perjadin_quota' => $perjadinQuota,
+                'perjadin_unit' => $perjadinUnit,
+                'transport_cost' => $costPayload['transport_cost'],
+                'daily_allowance' => $costPayload['daily_allowance'],
+                'execution_date' => $execDate,
+                'destination_location' => $destLoc,
+                'is_active' => true,
+            ];
+
+            if ($existingRow) {
+                $existingRow->update($payload);
+            } else {
+                ScheduleOfficer::create(array_merge([
+                    'schedule_id' => $schedule->id,
+                    'user_id' => $uId,
+                ], $payload));
+            }
             $addedCount++;
         }
 
@@ -655,32 +703,96 @@ class ScheduleController extends Controller
      */
     public function updateOfficerQuota(Request $request, Schedule $schedule, ScheduleOfficer $scheduleOfficer)
     {
+        abort_if((int) $scheduleOfficer->schedule_id !== (int) $schedule->id, 404);
+
         $validated = $request->validate([
+            'execution_date' => ['nullable', 'date'],
             'sample_quota' => ['required', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['required', 'integer', 'min:0'],
-            'perjadin_unit' => ['nullable', 'string', 'max:20'],
+            'perjadin_quota' => ['required', 'integer', 'min:0', 'max:1'],
+            'perjadin_unit' => ['required', Rule::in(['OK', 'OP', 'ok', 'op'])],
+            'transport_cost' => ['nullable', 'string', 'max:30'],
+            'daily_allowance' => ['nullable', 'string', 'max:30'],
+            'destination_location' => ['nullable', 'string', 'max:255'],
+            'sk_number' => ['nullable', 'string', 'max:150'],
+            'sk_date' => ['nullable', 'date'],
+            'sk_subject' => ['nullable', 'string', 'max:1000'],
+            'sk_document_link' => ['nullable', 'string', 'max:500'],
             'is_active' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
+        ], [
+            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
+            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
-        $validated['sample_unit'] = !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($scheduleOfficer->sample_unit ?? 'Rumah Tangga');
-        $validated['perjadin_unit'] = !empty($validated['perjadin_unit']) ? strtoupper(trim($validated['perjadin_unit'])) : ($scheduleOfficer->perjadin_unit ?? 'OK');
-        $validated['is_active'] = $request->has('is_active') ? (bool) $request->input('is_active') : $scheduleOfficer->is_active;
+        $perjadinUnit = strtoupper(trim($validated['perjadin_unit']));
+        $costPayload = $this->resolvePerjadinCostPayload($request, $perjadinUnit);
 
-        $scheduleOfficer->update($validated);
+        $updateData = [
+            'execution_date' => !empty($validated['execution_date']) ? Carbon::parse($validated['execution_date'])->toDateString() : null,
+            'sample_quota' => (int) $validated['sample_quota'],
+            'sample_unit' => !empty($validated['sample_unit']) ? trim($validated['sample_unit']) : ($scheduleOfficer->sample_unit ?? 'Rumah Tangga'),
+            'perjadin_quota' => (int) $validated['perjadin_quota'],
+            'perjadin_unit' => $perjadinUnit,
+            'transport_cost' => $costPayload['transport_cost'],
+            'daily_allowance' => $costPayload['daily_allowance'],
+            'destination_location' => isset($validated['destination_location']) && trim((string) $validated['destination_location']) !== ''
+                ? trim((string) $validated['destination_location'])
+                : null,
+            'sk_number' => isset($validated['sk_number']) && trim((string) $validated['sk_number']) !== ''
+                ? trim((string) $validated['sk_number'])
+                : null,
+            'sk_date' => !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null,
+            'sk_subject' => isset($validated['sk_subject']) && trim((string) $validated['sk_subject']) !== ''
+                ? trim((string) $validated['sk_subject'])
+                : null,
+            'sk_document_link' => isset($validated['sk_document_link']) && trim((string) $validated['sk_document_link']) !== ''
+                ? trim((string) $validated['sk_document_link'])
+                : null,
+            'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : $scheduleOfficer->is_active,
+        ];
 
+        if ($request->exists('notes')) {
+            $updateData['notes'] = $validated['notes'];
+        }
+
+        $scheduleOfficer->update($updateData);
+
+        $officerName = $scheduleOfficer->user?->name ?? 'Petugas';
         $statusMsg = $scheduleOfficer->isZeroQuota()
-            ? "Jatah petugas {$scheduleOfficer->user->name} berhasil dinolkan (0) karena batal turun lapangan."
-            : "Alokasi jatah petugas {$scheduleOfficer->user->name} berhasil diperbarui.";
+            ? "Jatah petugas {$officerName} berhasil dinolkan (0) karena batal turun lapangan."
+            : "Alokasi jatah petugas {$officerName} berhasil diperbarui.";
 
         ActivityLog::log(
             'update',
             'schedules',
-            "Memperbarui alokasi jatah petugas {$scheduleOfficer->user->name} pada jadwal {$schedule->title} (Sampel: {$scheduleOfficer->sample_quota}, Perjadin: {$scheduleOfficer->perjadin_quota})."
+            "Memperbarui alokasi jatah petugas {$officerName} pada jadwal {$schedule->title} (Sampel: {$scheduleOfficer->sample_quota}, Perjadin: {$scheduleOfficer->perjadin_quota})."
         );
 
         return back()->with('success', $statusMsg);
+    }
+
+    /**
+     * Duplikat baris alokasi petugas pada Detail Jadwal Kegiatan (mis. petugas punya 2 perjadin 0/2).
+     */
+    public function duplicateOfficer(Schedule $schedule, ScheduleOfficer $scheduleOfficer)
+    {
+        abort_if((int) $scheduleOfficer->schedule_id !== (int) $schedule->id, 404);
+
+        $replica = $scheduleOfficer->replicate();
+        $replica->schedule_id = $schedule->id;
+        $replica->perjadin_quota = max(1, (int) ($scheduleOfficer->perjadin_quota ?? 1));
+        $replica->is_active = true;
+        $replica->save();
+
+        $officerName = $scheduleOfficer->user?->name ?? 'Petugas';
+        ActivityLog::log(
+            'create',
+            'schedules',
+            "Menduplikat alokasi perjadin petugas {$officerName} pada jadwal {$schedule->title}."
+        );
+
+        return back()->with('success', "Alokasi perjadin untuk {$officerName} berhasil diduplikat dan otomatis terhubung ke jatah perjadin petugas!");
     }
 
     /**
@@ -719,6 +831,46 @@ class ScheduleController extends Controller
         return back()->with('success', "Petugas {$officerName} berhasil dihapus dari jadwal ini.");
     }
 
+    public function duplicate(Schedule $schedule)
+    {
+        $schedule->loadMissing('scheduleOfficers');
+
+        $duplicated = DB::transaction(function () use ($schedule) {
+            $newSchedule = $schedule->replicate();
+            $newSchedule->title = \Illuminate\Support\Str::limit($schedule->title, 240, '') . ' (Duplikat)';
+            $newSchedule->status = 'scheduled';
+            $newSchedule->save();
+
+            foreach ($schedule->scheduleOfficers as $officer) {
+                $newOfficer = $officer->replicate();
+                $newOfficer->schedule_id = $newSchedule->id;
+                $newOfficer->save();
+            }
+
+            return $newSchedule;
+        });
+
+        ActivityLog::log(
+            'create',
+            'schedules',
+            "Menduplikat jadwal kegiatan '{$schedule->title}' menjadi '{$duplicated->title}'."
+        );
+
+        return back()->with('success', "Jadwal '{$schedule->title}' berhasil diduplikat beserta alokasi petugasnya!");
+    }
+
+    private function resolvePerjadinCostPayload(Request $request, ?string $unit, ?Schedule $fallback = null): array
+    {
+        $transportRaw = $request->exists('transport_cost')
+            ? $request->input('transport_cost')
+            : $fallback?->transport_cost;
+        $dailyRaw = $request->exists('daily_allowance')
+            ? $request->input('daily_allowance')
+            : $fallback?->daily_allowance;
+
+        return Schedule::normalizePerjadinCosts($unit, $transportRaw, $dailyRaw);
+    }
+
     public function destroy(Schedule $schedule)
     {
         $title = $schedule->title;
@@ -736,6 +888,101 @@ class ScheduleController extends Controller
         );
 
         return back()->with('success', "Jadwal '{$title}' berhasil dihapus.");
+    }
+
+    /**
+     * Export Excel (.xlsx) Daftar Petugas & Alokasi Jatah Lapangan pada Jadwal tertentu.
+     */
+    public function exportOfficers(Schedule $schedule)
+    {
+        $schedule->load(['scheduleOfficers.user', 'assignment.assignmentOfficers']);
+
+        $orderedOfficers = $schedule->scheduleOfficers
+            ->groupBy('user_id')
+            ->flatten(1)
+            ->values();
+
+        $userTotals = $orderedOfficers->countBy('user_id');
+        $userRunning = [];
+
+        $headersList = [
+            'No.',
+            'Nama Petugas',
+            'NIP / ID',
+            'Status Keanggotaan',
+            'Role',
+            'Alokasi',
+            'Tgl Pelaksanaan Lapangan',
+            'Jumlah Sampel',
+            'Satuan Sampel',
+            'Jumlah Perjadin',
+            'Satuan Perjadin',
+            'Biaya Translok (Rp)',
+            'Uang Harian (Rp)',
+            'Lokasi Tujuan Perjalanan',
+            'Nomor SK',
+            'Tanggal SK',
+            'Perihal SK',
+            'Link Dokumen SK',
+        ];
+
+        $rows = [];
+        foreach ($orderedOfficers as $idx => $officer) {
+            $userRunning[$officer->user_id] = ($userRunning[$officer->user_id] ?? 0) + 1;
+            $allocNumber = $userRunning[$officer->user_id];
+            $hasDuplicates = ($userTotals[$officer->user_id] ?? 1) > 1;
+
+            $assignmentOfficer = $schedule->assignment
+                ? $schedule->assignment->assignmentOfficers->firstWhere('user_id', $officer->user_id)
+                : null;
+            $roleCode = strtoupper($assignmentOfficer->activity_role ?? ($officer->activity_role ?: ($officer->user->field_role ?? 'PPL')));
+            $unitDisplay = strtoupper($officer->perjadin_unit ?? 'OK');
+            $translokAmt = $officer->resolvedTransportCost($schedule);
+            $dailyAmt = $officer->resolvedDailyAllowance($schedule);
+            $destLoc = (string) ($officer->resolvedDestinationLocation($schedule, $assignmentOfficer) ?? '');
+
+            $rows[] = [
+                $idx + 1,
+                $officer->user->name ?? '-',
+                $officer->user?->nip ?: ($officer->user?->nik ?: ($officer->user?->username ?: '-')),
+                $officer->isOrganik() ? 'Organik' : 'Mitra',
+                $roleCode,
+                $hasDuplicates ? 'Perjadin #' . $allocNumber : 'Utama',
+                $officer->execution_date ? $officer->execution_date->format('Y-m-d') : '-',
+                (int) ($officer->sample_quota ?? 0),
+                $officer->sample_unit ?? 'Rumah Tangga',
+                (int) ($officer->perjadin_quota ?? 0),
+                $unitDisplay,
+                $translokAmt !== null ? (string) $translokAmt : '-',
+                ($unitDisplay === Schedule::UNIT_OP && $dailyAmt !== null) ? (string) $dailyAmt : '-',
+                $destLoc !== '' ? $destLoc : '-',
+                $officer->sk_number ?: '-',
+                $officer->sk_date ? $officer->sk_date->format('Y-m-d') : '-',
+                $officer->sk_subject ?: '-',
+                $officer->sk_document_link ?: '-',
+            ];
+        }
+
+        $colWidths = [6, 32, 22, 18, 18, 14, 22, 15, 18, 16, 16, 20, 20, 28, 24, 15, 34, 38];
+        $tmpPath = tempnam(sys_get_temp_dir(), 'exp_sched_officers_') . '.xlsx';
+        $this->createCleanXlsxTemplate($tmpPath, $headersList, $rows, 'Daftar Petugas', $colWidths);
+
+        $slugTitle = \Illuminate\Support\Str::slug($schedule->title, '_') ?: ('jadwal_' . $schedule->id);
+        $fileName = 'Daftar_Petugas_' . $slugTitle . '.xlsx';
+
+        ActivityLog::log(
+            'export',
+            'schedules',
+            "Mengunduh data Excel daftar petugas & alokasi jatah pada jadwal {$schedule->title} ({$orderedOfficers->count()} baris)."
+        );
+
+        return response()->stream(function () use ($tmpPath) {
+            readfile($tmpPath);
+            @unlink($tmpPath);
+        }, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $fileName . '"',
+        ]);
     }
 
     /**
@@ -1075,7 +1322,7 @@ class ScheduleController extends Controller
             $sampleUnit = !empty($sampleUnitVal) ? trim($sampleUnitVal) : 'Rumah Tangga';
 
             $perjadinQuotaVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
-            $perjadinQuota = is_numeric($perjadinQuotaVal) ? max(0, (int) $perjadinQuotaVal) : 1;
+            $perjadinQuota = is_numeric($perjadinQuotaVal) ? min(1, max(0, (int) $perjadinQuotaVal)) : 1;
 
             $perjadinUnitVal = strtoupper(trim((string) $this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'], 'OK')));
             $perjadinUnit = str_contains($perjadinUnitVal, 'OP') ? 'OP' : 'OK';
@@ -1186,8 +1433,13 @@ class ScheduleController extends Controller
     /**
      * Generate file Excel (.xlsx) murni menggunakan ZipArchive tanpa dependensi eksternal.
      */
-    protected function createCleanXlsxTemplate(string $outputPath, array $headers, array $rows): void
-    {
+    protected function createCleanXlsxTemplate(
+        string $outputPath,
+        array $headers,
+        array $rows,
+        string $sheetName = 'Jadwal Kegiatan',
+        array $colWidths = []
+    ): void {
         $zip = new ZipArchive();
         if ($zip->open($outputPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new \Exception("Tidak dapat membuat berkas Excel template.");
@@ -1213,50 +1465,63 @@ class ScheduleController extends Controller
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
 </Relationships>');
 
+        $safeSheetName = htmlspecialchars(mb_substr($sheetName, 0, 31), ENT_XML1 | ENT_COMPAT, 'UTF-8');
         $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Jadwal Kegiatan" sheetId="1" r:id="rId1"/>
+    <sheet name="' . $safeSheetName . '" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>');
 
+        $sanitizeCell = static function ($value): string {
+            $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', (string) $value);
+            return $cleaned !== null ? $cleaned : (string) $value;
+        };
+
         $sharedStrings = [];
         foreach ($headers as $h) {
-            $sharedStrings[] = (string) $h;
+            $sharedStrings[] = $sanitizeCell($h);
         }
         foreach ($rows as $r) {
             foreach ($r as $cell) {
-                $sharedStrings[] = (string) $cell;
+                $sharedStrings[] = $sanitizeCell($cell);
             }
         }
 
         $ssXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="'.count($sharedStrings).'" uniqueCount="'.count($sharedStrings).'">';
         foreach ($sharedStrings as $str) {
-            $ssXml .= '<si><t>' . htmlspecialchars($str, ENT_XML1) . '</t></si>';
+            $ssXml .= '<si><t>' . htmlspecialchars($str, ENT_XML1 | ENT_COMPAT, 'UTF-8') . '</t></si>';
         }
         $ssXml .= '</sst>';
         $zip->addFromString('xl/sharedStrings.xml', $ssXml);
 
+        $effectiveWidths = !empty($colWidths) ? $colWidths : [8, 38, 35, 28, 20, 20, 30, 16, 38];
+        $colsXml = '';
+        foreach ($effectiveWidths as $i => $w) {
+            $colIdx = $i + 1;
+            $colsXml .= '<col min="' . $colIdx . '" max="' . $colIdx . '" width="' . (int) $w . '" customWidth="1"/>';
+        }
+
+        $colLetterFn = static function (int $index): string {
+            $letter = '';
+            $n = $index;
+            while ($n >= 0) {
+                $letter = chr(65 + ($n % 26)) . $letter;
+                $n = intdiv($n, 26) - 1;
+            }
+            return $letter;
+        };
+
         $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <cols>
-    <col min="1" max="1" width="8" customWidth="1"/>
-    <col min="2" max="2" width="38" customWidth="1"/>
-    <col min="3" max="3" width="35" customWidth="1"/>
-    <col min="4" max="4" width="28" customWidth="1"/>
-    <col min="5" max="5" width="20" customWidth="1"/>
-    <col min="6" max="6" width="20" customWidth="1"/>
-    <col min="7" max="7" width="30" customWidth="1"/>
-    <col min="8" max="8" width="16" customWidth="1"/>
-    <col min="9" max="9" width="38" customWidth="1"/>
-  </cols>
+  <cols>' . $colsXml . '</cols>
   <sheetData>';
 
         $strIndex = 0;
         // Row 1 (Header)
         $sheetXml .= '<row r="1">';
         for ($col = 0; $col < count($headers); $col++) {
-            $colLetter = chr(65 + $col);
+            $colLetter = $colLetterFn($col);
             $sheetXml .= '<c r="'.$colLetter.'1" t="s"><v>'.$strIndex.'</v></c>';
             $strIndex++;
         }
@@ -1267,7 +1532,7 @@ class ScheduleController extends Controller
             $rowNum = $rowIdx + 2;
             $sheetXml .= '<row r="'.$rowNum.'">';
             for ($col = 0; $col < count($rowCells); $col++) {
-                $colLetter = chr(65 + $col);
+                $colLetter = $colLetterFn($col);
                 $sheetXml .= '<c r="'.$colLetter.$rowNum.'" t="s"><v>'.$strIndex.'</v></c>';
                 $strIndex++;
             }

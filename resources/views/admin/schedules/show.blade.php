@@ -114,9 +114,9 @@
     letter-spacing: 0.04em;
     padding: 0.75rem 0.5rem;
     border-bottom: 1px solid #E2E8F0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    line-height: 1.25;
+    vertical-align: middle;
 }
 .bento-table-fixed td {
     padding: 0.75rem 0.5rem;
@@ -154,6 +154,13 @@
 .bento-action-btn.btn-edit:hover {
     background: #FFFBEB;
     border-color: #FDE68A;
+}
+.bento-action-btn.btn-duplicate {
+    color: #0284C7;
+}
+.bento-action-btn.btn-duplicate:hover {
+    background: #E0F2FE;
+    border-color: #BAE6FD;
 }
 .bento-action-btn.btn-delete {
     color: #DC2626;
@@ -340,24 +347,43 @@
             </div>
             <div>
                 <h6 class="fw-bold text-dark mb-0">Daftar Petugas &amp; Alokasi Jatah Lapangan</h6>
+                @php
+                    $orderedScheduleOfficers = $schedule->scheduleOfficers
+                        ->groupBy('user_id')
+                        ->flatten(1)
+                        ->values();
+                    $uniqueOfficerCount = $orderedScheduleOfficers->unique('user_id')->count();
+                    $totalAllocationRows = $orderedScheduleOfficers->count();
+                    $organikCount = $orderedScheduleOfficers->unique('user_id')->where('member_type', 'organik')->count();
+                    $mitraCount = $orderedScheduleOfficers->unique('user_id')->where('member_type', 'mitra')->count();
+                    $zeroCount = $orderedScheduleOfficers->filter->isZeroQuota()->count();
+                    $userAllocationTotals = $orderedScheduleOfficers->countBy('user_id');
+                    $userAllocationRunning = [];
+                @endphp
                 <div class="d-flex flex-wrap align-items-center gap-1.5 mt-0.5">
-                    <span class="text-muted" style="font-size: 0.72rem;">Total {{ $schedule->scheduleOfficers->count() }} petugas dialokasikan pada agenda ini</span>
-                    <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem;">
-                        {{ $schedule->scheduleOfficers->where('member_type', 'organik')->count() }} Pegawai Organik &bull; {{ $schedule->scheduleOfficers->where('member_type', 'mitra')->count() }} Mitra
+                    <span class="text-muted" style="font-size: 0.72rem;">
+                        @if($totalAllocationRows > $uniqueOfficerCount)
+                            Total {{ $uniqueOfficerCount }} petugas ({{ $totalAllocationRows }} baris alokasi) pada agenda ini
+                        @else
+                            Total {{ $totalAllocationRows }} petugas dialokasikan pada agenda ini
+                        @endif
                     </span>
-                    @php
-                        $zeroCount = $schedule->scheduleOfficers->filter->isZeroQuota()->count();
-                    @endphp
+                    <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem;">
+                        {{ $organikCount }} Pegawai Organik &bull; {{ $mitraCount }} Mitra
+                    </span>
                     @if($zeroCount > 0)
                         <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.64rem;">
-                            {{ $zeroCount }} Petugas Dinolkan (Batal Turun)
+                            {{ $zeroCount }} Alokasi Dinolkan (Batal Turun)
                         </span>
                     @endif
                 </div>
             </div>
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
             @if(auth()->user()->isAdmin())
+                <a href="{{ route('admin.schedules.officers.export', $schedule) }}" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5 fw-semibold" style="font-size: 0.78rem;">
+                    <i class="bi bi-file-earmark-excel-fill"></i> Download Excel
+                </a>
                 <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 py-1.5 shadow-sm d-inline-flex align-items-center gap-1.5 fw-semibold" data-bs-toggle="modal" data-bs-target="#addScheduleOfficerModal" style="font-size: 0.78rem;">
                     <i class="bi bi-person-plus-fill"></i> + Tambah Petugas
                 </button>
@@ -365,27 +391,32 @@
         </div>
     </div>
 
-    <div class="bento-table-container-fixed">
+    <div class="bento-table-container-fixed" style="overflow-x: auto;">
         <table class="table bento-table-fixed align-middle mb-0">
             <thead>
                 <tr>
                     <th style="width: 4%;" class="text-center">No.</th>
-                    <th style="width: 25%;"><i class="bi bi-person-badge me-1 text-primary"></i> Petugas Lapangan</th>
+                    <th style="width: 20%;"><i class="bi bi-person-badge me-1 text-primary"></i> Petugas Lapangan</th>
                     <th style="width: 11%;" class="text-center"><i class="bi bi-diagram-3 me-1 text-muted"></i> Role</th>
-                    <th style="width: 12%;" class="text-center"><i class="bi bi-bullseye text-primary me-1"></i> Jumlah Sampel</th>
-                    <th style="width: 15%;" class="text-center"><i class="bi bi-tag text-info me-1"></i> Satuan Sampel</th>
-                    <th style="width: 12%;" class="text-center"><i class="bi bi-briefcase text-success me-1"></i> Jumlah Perjadin</th>
-                    <th style="width: 13%;" class="text-center"><i class="bi bi-clock-history text-success me-1"></i> Satuan Perjadin</th>
-                    <th style="width: 8%;" class="text-end pe-3">Aksi</th>
+                    <th style="width: 8%;" class="text-center"><i class="bi bi-bullseye text-primary me-1"></i> Jumlah Sampel</th>
+                    <th style="width: 11%;" class="text-center"><i class="bi bi-tag text-info me-1"></i> Satuan Sampel</th>
+                    <th style="width: 8%;" class="text-center"><i class="bi bi-briefcase text-success me-1"></i> Jumlah Perjadin</th>
+                    <th style="width: 11%;" class="text-center"><i class="bi bi-clock-history text-success me-1"></i> Satuan Perjadin</th>
+                    <th style="width: 16%;" class="text-center"><i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan Perjalanan</th>
+                    <th style="width: 11%;" class="text-end pe-3">Aksi</th>
                 </tr>
             </thead>
             <tbody>
-                @forelse($schedule->scheduleOfficers as $idx => $officer)
+                @forelse($orderedScheduleOfficers as $idx => $officer)
                     @php
+                        $userAllocationRunning[$officer->user_id] = ($userAllocationRunning[$officer->user_id] ?? 0) + 1;
+                        $allocNumber = $userAllocationRunning[$officer->user_id];
+                        $hasDuplicateRows = ($userAllocationTotals[$officer->user_id] ?? 1) > 1;
                         $assignmentOfficer = $schedule->assignment ? $schedule->assignment->assignmentOfficers->firstWhere('user_id', $officer->user_id) : null;
                         $isAssignmentInactive = $assignmentOfficer && !$assignmentOfficer->is_active;
                         $isInactive = $isAssignmentInactive || !$officer->is_active;
                         $roleCode = strtoupper($assignmentOfficer->activity_role ?? ($officer->activity_role ?: ($officer->user->field_role ?? 'PPL')));
+                        $destLoc = $officer->resolvedDestinationLocation($schedule, $assignmentOfficer);
                     @endphp
                     <tr class="{{ $officer->isZeroQuota() ? 'table-light' : ($isInactive ? 'opacity-75 bg-light' : '') }}">
                         <td class="text-center text-muted fw-semibold">{{ $idx + 1 }}</td>
@@ -395,8 +426,13 @@
                                     {{ substr($officer->user->name ?? 'P', 0, 1) }}
                                 </div>
                                 <div class="overflow-hidden">
-                                    <div class="fw-bold text-dark text-truncate" style="font-size: 0.82rem;" title="{{ $officer->user->name ?? '-' }}">
-                                        {{ $officer->user->name ?? '-' }}
+                                    <div class="fw-bold text-dark text-truncate d-flex align-items-center gap-1" style="font-size: 0.82rem;" title="{{ $officer->user->name ?? '-' }}">
+                                        <span class="text-truncate">{{ $officer->user->name ?? '-' }}</span>
+                                        @if($hasDuplicateRows)
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-1.5 py-0 flex-shrink-0" style="font-size: 0.6rem;">
+                                                Perjadin #{{ $allocNumber }}
+                                            </span>
+                                        @endif
                                     </div>
                                     <div class="text-muted text-truncate d-flex align-items-center gap-1.5 flex-wrap" style="font-size: 0.7rem;">
                                         <span>NIP/ID: {{ $officer->user->nip ?: ($officer->user->nik ?: ($officer->user->username ?: '-')) }}</span>
@@ -407,6 +443,25 @@
                                             <span class="text-secondary"><i class="bi bi-person-workspace"></i> Mitra</span>
                                         @endif
                                     </div>
+                                    @if($officer->execution_date)
+                                        <div class="text-primary fw-semibold mt-0.5 text-truncate" style="font-size: 0.68rem;">
+                                            <i class="bi bi-calendar2-check me-1"></i>Tgl Lapangan: {{ $officer->execution_date->translatedFormat('d M Y') }}
+                                        </div>
+                                    @endif
+                                    @if($officer->sk_number || $officer->sk_document_link)
+                                        <div class="text-muted mt-0.5 text-truncate d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.67rem;">
+                                            @if($officer->sk_number)
+                                                <span class="text-truncate" title="SK: {{ $officer->sk_number }}{{ $officer->sk_date ? ' (' . $officer->sk_date->translatedFormat('d M Y') . ')' : '' }}{{ $officer->sk_subject ? ' • ' . $officer->sk_subject : '' }}">
+                                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i>SK: {{ $officer->sk_number }}
+                                                </span>
+                                            @endif
+                                            @if($officer->sk_document_link && preg_match('/^https?:\/\//i', trim($officer->sk_document_link)))
+                                                <a href="{{ trim($officer->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none fw-semibold" title="Buka Link Dokumen SK">
+                                                    <i class="bi bi-box-arrow-up-right"></i>
+                                                </a>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </div>
                             </div>
                         </td>
@@ -461,9 +516,33 @@
                             @endif
                         </td>
                         <td class="text-center">
-                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.74rem;" title="{{ strtoupper($officer->perjadin_unit ?? 'OK') === 'OP' ? 'OP (>8 Jam dalam kota)' : 'OK (≤8 Jam dalam kota)' }}">
-                                {{ strtoupper($officer->perjadin_unit ?? 'OK') }}
+                            @php
+                                $unitDisplay = strtoupper($officer->perjadin_unit ?? 'OK');
+                                $translokAmt = $officer->resolvedTransportCost($schedule);
+                                $dailyAmt = $officer->resolvedDailyAllowance($schedule);
+                            @endphp
+                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.74rem;" title="{{ $unitDisplay === 'OP' ? 'OP (>8 Jam dalam kota)' : 'OK (≤8 Jam dalam kota)' }}">
+                                {{ $unitDisplay }}
                             </span>
+                            @if($translokAmt !== null || ($unitDisplay === 'OP' && $dailyAmt !== null))
+                                <div class="text-muted mt-1 lh-sm" style="font-size: 0.65rem;">
+                                    @if($translokAmt !== null)
+                                        <div>Translok: Rp {{ number_format($translokAmt, 0, ',', '.') }}</div>
+                                    @endif
+                                    @if($unitDisplay === 'OP' && $dailyAmt !== null)
+                                        <div>Harian: Rp {{ number_format($dailyAmt, 0, ',', '.') }}</div>
+                                    @endif
+                                </div>
+                            @endif
+                        </td>
+                        <td class="text-center">
+                            @if($destLoc !== '')
+                                <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle rounded-pill px-2.5 py-1 fw-semibold text-truncate d-inline-block" style="font-size: 0.72rem; max-width: 100%;" title="{{ $destLoc }}">
+                                    <i class="bi bi-geo-alt-fill me-1 text-danger"></i>{{ $destLoc }}
+                                </span>
+                            @else
+                                <span class="text-muted small">-</span>
+                            @endif
                         </td>
                         <td class="text-end pe-3">
                             @if(auth()->user()->isAdmin())
@@ -473,9 +552,20 @@
                                             class="bento-action-btn btn-edit" 
                                             title="Edit / Nol-kan Jatah Petugas" 
                                             data-bs-toggle="tooltip"
-                                            onclick="openEditOfficerQuotaModal({{ json_encode($officer) }}, '{{ addslashes($officer->user->name ?? '') }}')">
+                                            onclick="openEditOfficerQuotaModal({{ json_encode($officer) }}, '{{ addslashes($officer->user->name ?? '') }}', '{{ addslashes($destLoc) }}')">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
+
+                                    <!-- Duplikat Jatah Perjadin -->
+                                    <form method="POST" action="{{ route('admin.schedules.officers.duplicate', [$schedule, $officer]) }}" class="d-inline" onsubmit="return confirm('Duplikat baris alokasi perjadin untuk {{ addslashes($officer->user->name ?? '') }}?');">
+                                        @csrf
+                                        <button type="submit"
+                                                class="bento-action-btn btn-duplicate"
+                                                title="Duplikat Alokasi Perjadin"
+                                                data-bs-toggle="tooltip">
+                                            <i class="bi bi-copy"></i>
+                                        </button>
+                                    </form>
 
                                     <!-- Hapus dari Jadwal -->
                                     <form method="POST" action="{{ route('admin.schedules.officers.destroy', [$schedule, $officer]) }}" class="d-inline" onsubmit="return confirm('Hapus petugas {{ addslashes($officer->user->name ?? '') }} dari jadwal ini?');">
@@ -496,7 +586,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" class="text-center py-5 text-muted">
+                        <td colspan="9" class="text-center py-5 text-muted">
                             <div class="d-inline-flex p-3 rounded-circle bg-light text-secondary mb-2">
                                 <i class="bi bi-people fs-1 opacity-50"></i>
                             </div>
@@ -669,7 +759,7 @@
      MODAL EDIT JATAH PETUGAS (TERMASUK NOL-KAN JATAH)
      ============================================================== -->
 <div class="modal fade" id="editOfficerQuotaModal" tabindex="-1" aria-labelledby="editOfficerQuotaModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
             <div class="modal-header border-bottom py-3 px-4 bg-light">
                 <div class="d-flex align-items-center gap-2">
@@ -696,6 +786,19 @@
                             <div class="fw-bold text-dark" id="modalOfficerName">-</div>
                         </div>
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill" id="modalOfficerRole">PPL</span>
+                    </div>
+
+                    <!-- Tanggal Pelaksanaan Lapangan -->
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary mb-1" for="officer_execution_date">
+                            TGL PELAKSANAAN LAPANGAN
+                        </label>
+                        <input type="date" name="execution_date" id="officer_execution_date" class="form-control">
+                        @if($schedule->start_time && $schedule->end_time)
+                            <div class="form-text small" style="font-size: 0.72rem;">
+                                Rentang agenda: {{ $schedule->start_time->translatedFormat('d M Y') }} s.d. {{ $schedule->end_time->translatedFormat('d M Y') }}.
+                            </div>
+                        @endif
                     </div>
 
                     <!-- Shortcut 1-Klik Nol-kan Jatah -->
@@ -731,20 +834,76 @@
                     <div class="row g-3 mb-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN <span class="text-danger">*</span></label>
-                            <input type="number" name="perjadin_quota" id="officer_perjadin_quota" class="form-control" min="0" required>
+                            <input type="number" name="perjadin_quota" id="officer_perjadin_quota" class="form-control" min="0" max="1" step="1" required oninput="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()" onchange="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()">
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN <span class="text-danger">*</span></label>
-                            <select name="perjadin_unit" id="officer_perjadin_unit" class="form-select" required>
+                            <select name="perjadin_unit" id="officer_perjadin_unit" class="form-select" required onchange="syncPerjadinCostFields('officer', this.value)">
+                                <option value="">-- Pilih Satuan --</option>
                                 <option value="OK">OK (≤8 Jam dalam kota)</option>
                                 <option value="OP">OP (>8 Jam dalam kota)</option>
                             </select>
                         </div>
                     </div>
 
-                    <div class="mb-0">
-                        <label class="form-label small fw-semibold text-secondary mb-1">CATATAN KHUSUS PETUGAS</label>
-                        <textarea name="notes" id="officer_notes" class="form-control" rows="2" placeholder="Catatan instruksi atau alasan nol-kan jatah..."></textarea>
+                    @include('admin.schedules._perjadin_cost_fields', ['prefix' => 'officer', 'unit' => '', 'compact' => false])
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-secondary mb-1">LOKASI TUJUAN PERJALANAN</label>
+                        <input type="text" name="destination_location" id="officer_destination_location" class="form-control" maxlength="255" placeholder="Kosongkan untuk mengikuti lokasi jadwal / wilayah tugas kegiatan">
+                        <div class="form-text small" style="font-size: 0.72rem;">
+                            Jika dikosongkan, mengikuti wilayah tugas kegiatan atau tujuan agenda ({{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas') }}).
+                        </div>
+                    </div>
+
+                    <!-- Dasar Perjalanan Dinas -->
+                    <div class="card border border-primary-subtle mb-0">
+                        <div class="card-header bg-light py-2 px-3 fw-bold text-dark small d-flex justify-content-between align-items-center">
+                            <span>
+                                <i class="bi bi-file-earmark-text text-primary me-1"></i>
+                                DASAR PERJALANAN DINAS <span class="text-danger officer-sk-required-mark">*</span>
+                            </span>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Diisi Role Admin</span>
+                        </div>
+                        <div class="card-body p-3">
+                            <div class="row g-3 mb-2">
+                                <div class="col-md-7">
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_number">
+                                        Nomor SK <span class="text-danger officer-sk-required-mark">*</span>
+                                    </label>
+                                    <input type="text" name="sk_number" id="officer_sk_number" class="form-control" maxlength="150" placeholder="Contoh: B-1812/74080/HM.300/2026" required>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_date">
+                                        Tanggal SK <span class="text-danger officer-sk-required-mark">*</span>
+                                    </label>
+                                    <input type="date" name="sk_date" id="officer_sk_date" class="form-control" required>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_subject">
+                                    Perihal <span class="text-danger officer-sk-required-mark">*</span>
+                                </label>
+                                <textarea name="sk_subject" id="officer_sk_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal SK perjalanan dinas..." required></textarea>
+                            </div>
+                            <div class="mb-0">
+                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_document_link">
+                                    Informasi Link Dokumen SK
+                                </label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white text-primary">
+                                        <i class="bi bi-link-45deg"></i>
+                                    </span>
+                                    <input type="text" name="sk_document_link" id="officer_sk_document_link" class="form-control" maxlength="500" placeholder="https://drive.google.com/..." oninput="syncOfficerSkLinkPreview()">
+                                    <a id="officer_sk_link_preview" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary d-none" title="Buka Dokumen SK">
+                                        <i class="bi bi-box-arrow-up-right"></i>
+                                    </a>
+                                </div>
+                                <div class="form-text small" style="font-size: 0.72rem;">
+                                    Tautan dokumen SK resmi (mis. Google Drive) untuk informasi admin &amp; petugas.
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
@@ -1070,14 +1229,32 @@
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN</label>
-                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" value="{{ $schedule->perjadin_quota ?? 1 }}">
+                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" max="1" step="1" value="{{ min(1, max(0, (int) ($schedule->perjadin_quota ?? 1))) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN</label>
-                                <select name="perjadin_unit" class="form-select form-select-sm">
-                                    <option value="OK" {{ strtoupper($schedule->perjadin_unit ?? 'OK') === 'OK' ? 'selected' : '' }}>OK (≤8 Jam dalam kota)</option>
+                                <select name="perjadin_unit" id="add_officer_perjadin_unit" class="form-select form-select-sm" onchange="syncPerjadinCostFields('add_officer', this.value)">
+                                    <option value="">-- Pilih Satuan --</option>
+                                    <option value="OK" {{ strtoupper($schedule->perjadin_unit ?? '') === 'OK' ? 'selected' : '' }}>OK (≤8 Jam dalam kota)</option>
                                     <option value="OP" {{ strtoupper($schedule->perjadin_unit ?? '') === 'OP' ? 'selected' : '' }}>OP (>8 Jam dalam kota)</option>
                                 </select>
+                            </div>
+                            <div class="col-12">
+                                @include('admin.schedules._perjadin_cost_fields', [
+                                    'prefix' => 'add_officer',
+                                    'unit' => $schedule->perjadin_unit ?? '',
+                                    'transportCost' => $schedule->transport_cost,
+                                    'dailyAllowance' => $schedule->daily_allowance,
+                                    'compact' => true,
+                                ])
+                            </div>
+                            <div class="col-md-5 col-12">
+                                <label class="form-label small fw-semibold text-secondary mb-1">TGL PELAKSANAAN LAPANGAN (OPSIONAL)</label>
+                                <input type="date" name="execution_date" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-7 col-12">
+                                <label class="form-label small fw-semibold text-secondary mb-1">LOKASI TUJUAN PERJALANAN (OPSIONAL)</label>
+                                <input type="text" name="destination_location" class="form-control form-control-sm" maxlength="255" placeholder="Kosongkan untuk mengikuti wilayah tugas petugas / jadwal ({{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas') }})">
                             </div>
                         </div>
                     </div>
@@ -1197,14 +1374,24 @@
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN</label>
-                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" value="{{ $schedule->perjadin_quota ?? 1 }}">
+                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" max="1" step="1" value="{{ min(1, max(0, (int) ($schedule->perjadin_quota ?? 1))) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN</label>
-                                <select name="perjadin_unit" class="form-select form-select-sm">
-                                    <option value="OK" {{ strtoupper($schedule->perjadin_unit ?? 'OK') === 'OK' ? 'selected' : '' }}>OK (≤8 Jam dalam kota)</option>
+                                <select name="perjadin_unit" id="detail_edit_sched_perjadin_unit" class="form-select form-select-sm" onchange="syncPerjadinCostFields('detail_edit_sched', this.value)">
+                                    <option value="">-- Pilih Satuan --</option>
+                                    <option value="OK" {{ strtoupper($schedule->perjadin_unit ?? '') === 'OK' ? 'selected' : '' }}>OK (≤8 Jam dalam kota)</option>
                                     <option value="OP" {{ strtoupper($schedule->perjadin_unit ?? '') === 'OP' ? 'selected' : '' }}>OP (>8 Jam dalam kota)</option>
                                 </select>
+                            </div>
+                            <div class="col-12">
+                                @include('admin.schedules._perjadin_cost_fields', [
+                                    'prefix' => 'detail_edit_sched',
+                                    'unit' => $schedule->perjadin_unit ?? '',
+                                    'transportCost' => $schedule->transport_cost,
+                                    'dailyAllowance' => $schedule->daily_allowance,
+                                    'compact' => true,
+                                ])
                             </div>
                         </div>
 
@@ -1382,30 +1569,105 @@
         });
     });
 
-    function openEditOfficerQuotaModal(officer, officerName) {
+    function openEditOfficerQuotaModal(officer, officerName, resolvedDest = '') {
         const form = document.getElementById('editOfficerQuotaForm');
         form.action = '/admin/schedules/{{ $schedule->id }}/officers/' + officer.id;
 
         document.getElementById('modalOfficerName').textContent = officerName || (officer.user ? officer.user.name : '-');
         document.getElementById('modalOfficerRole').textContent = (officer.activity_role || (officer.user ? officer.user.field_role : 'PPL'));
 
+        const execDateInput = document.getElementById('officer_execution_date');
+        if (execDateInput) {
+            execDateInput.value = officer.execution_date ? String(officer.execution_date).substring(0, 10) : '';
+        }
+
         document.getElementById('officer_sample_quota').value = officer.sample_quota !== null && officer.sample_quota !== undefined ? officer.sample_quota : 0;
         document.getElementById('officer_sample_unit').value = officer.sample_unit || 'Rumah Tangga';
-        document.getElementById('officer_perjadin_quota').value = officer.perjadin_quota !== null && officer.perjadin_quota !== undefined ? officer.perjadin_quota : 1;
-        document.getElementById('officer_perjadin_unit').value = (officer.perjadin_unit || 'OK').toUpperCase();
+        const rawOfficerPerjadin = (officer.perjadin_quota !== null && officer.perjadin_quota !== undefined)
+            ? parseInt(officer.perjadin_quota, 10)
+            : 1;
+        document.getElementById('officer_perjadin_quota').value = (rawOfficerPerjadin === 0) ? 0 : 1;
+        const rawUnit = officer.perjadin_unit ? String(officer.perjadin_unit).toUpperCase() : '';
+        document.getElementById('officer_perjadin_unit').value = rawUnit;
+        if (typeof syncPerjadinCostFields === 'function') {
+            syncPerjadinCostFields(
+                'officer',
+                rawUnit,
+                officer.transport_cost !== undefined ? officer.transport_cost : null,
+                officer.daily_allowance !== undefined ? officer.daily_allowance : null
+            );
+        }
+        const destInput = document.getElementById('officer_destination_location');
+        if (destInput) {
+            destInput.value = officer.destination_location || resolvedDest || '';
+        }
         if (document.getElementById('officer_is_active')) {
             document.getElementById('officer_is_active').checked = !!officer.is_active;
         }
-        document.getElementById('officer_notes').value = officer.notes || '';
+        const skNumInput = document.getElementById('officer_sk_number');
+        const skDateInput = document.getElementById('officer_sk_date');
+        const skSubjInput = document.getElementById('officer_sk_subject');
+        const skLinkInput = document.getElementById('officer_sk_document_link');
+        if (skNumInput) skNumInput.value = officer.sk_number || '';
+        if (skDateInput) skDateInput.value = officer.sk_date ? String(officer.sk_date).substring(0, 10) : '';
+        if (skSubjInput) skSubjInput.value = officer.sk_subject || '';
+        if (skLinkInput) skLinkInput.value = officer.sk_document_link || '';
+
+        syncOfficerBasisRequired();
+        syncOfficerSkLinkPreview();
 
         const modal = new bootstrap.Modal(document.getElementById('editOfficerQuotaModal'));
         modal.show();
     }
 
+    function syncOfficerBasisRequired() {
+        const quotaVal = parseInt(document.getElementById('officer_perjadin_quota')?.value || '0', 10) || 0;
+        const isRequired = quotaVal >= 1;
+
+        document.querySelectorAll('.officer-sk-required-mark').forEach(el => {
+            el.classList.toggle('d-none', !isRequired);
+        });
+
+        ['officer_sk_number', 'officer_sk_date', 'officer_sk_subject'].forEach(id => {
+            const inp = document.getElementById(id);
+            if (inp) {
+                inp.required = isRequired;
+            }
+        });
+    }
+
+    function syncOfficerSkLinkPreview() {
+        const skLinkInput = document.getElementById('officer_sk_document_link');
+        const previewBtn = document.getElementById('officer_sk_link_preview');
+        if (!skLinkInput || !previewBtn) return;
+
+        const val = (skLinkInput.value || '').trim();
+        if (/^https?:\/\//i.test(val)) {
+            previewBtn.href = val;
+            previewBtn.classList.remove('d-none');
+        } else {
+            previewBtn.href = '#';
+            previewBtn.classList.add('d-none');
+        }
+    }
+
+    function clampPerjadinQuotaInput(input) {
+        if (!input) return;
+        const raw = String(input.value || '').trim();
+        if (raw === '') return;
+        const num = parseInt(raw, 10);
+        if (isNaN(num) || num <= 0) {
+            input.value = 0;
+        } else {
+            input.value = 1;
+        }
+    }
+
     function setZeroQuota() {
         document.getElementById('officer_sample_quota').value = 0;
         document.getElementById('officer_perjadin_quota').value = 0;
-        document.getElementById('officer_notes').value = 'Jatah dinolkan karena petugas/organik batal turun ke lapangan.';
+        syncOfficerBasisRequired();
     }
 </script>
+@include('admin.schedules._perjadin_cost_js')
 @endpush

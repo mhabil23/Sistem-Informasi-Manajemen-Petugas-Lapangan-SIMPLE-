@@ -606,9 +606,10 @@
                                                     data-used="{{ $sched['used_count'] }}"
                                                     data-remaining="{{ $sched['remaining_quota'] }}"
                                                     data-locked="{{ $sched['is_locked'] ? '1' : '0' }}"
+                                                    data-execution-date="{{ $sched['execution_date_iso'] ?? '' }}"
                                                     data-narrative="{{ $sched['purpose_narrative'] }}">
                                                 [{{ $sched['perjadin_unit'] }}] {{ $sched['title'] }} 
-                                                ({{ $sched['is_locked'] ? 'KUOTA HABIS: ' . $sched['used_count'] . '/' . $sched['perjadin_quota'] : 'Sisa Kuota: ' . $sched['remaining_quota'] . '/' . $sched['perjadin_quota'] }})
+                                                ({{ $sched['is_locked'] ? 'KUOTA HABIS: ' . $sched['used_count'] . '/' . $sched['perjadin_quota'] : 'Kuota: ' . $sched['used_count'] . '/' . $sched['perjadin_quota'] . ' • Sisa: ' . $sched['remaining_quota'] }})
                                             </option>
                                         @endforeach
                                     </select>
@@ -820,7 +821,7 @@
                                         <option value="">-- Tanpa Jadwal Tertentu --</option>
                                         @foreach($mySchedules as $sched)
                                             <option value="{{ $sched['id'] }}">
-                                                [{{ $sched['perjadin_unit'] }}] {{ $sched['title'] }}
+                                                [{{ $sched['perjadin_unit'] }}] {{ $sched['title'] }} ({{ $sched['used_count'] }}/{{ $sched['perjadin_quota'] }})
                                             </option>
                                         @endforeach
                                     </select>
@@ -1418,8 +1419,20 @@
 
         // Rentang Tanggal Jadwal & Penguncian Tanggal Perjadin
         if (actDateInput) {
-            if (sched.start_date_iso) actDateInput.min = sched.start_date_iso;
-            if (sched.end_date_iso) actDateInput.max = sched.end_date_iso;
+            if (sched.start_date_iso) {
+                actDateInput.min = sched.start_date_iso;
+            } else {
+                actDateInput.removeAttribute('min');
+            }
+            if (sched.end_date_iso) {
+                actDateInput.max = sched.end_date_iso;
+            } else {
+                actDateInput.removeAttribute('max');
+            }
+
+            if (sched.execution_date_iso) {
+                actDateInput.value = sched.execution_date_iso;
+            }
 
             // Sesuaikan tanggal jika di luar rentang jadwal
             if (sched.start_date_iso && (!actDateInput.value || actDateInput.value < sched.start_date_iso)) {
@@ -1429,16 +1442,40 @@
             }
 
             if (actDateHint) {
-                actDateHint.innerHTML = `<i class="bi bi-calendar-range text-primary me-1"></i> Rentang Jadwal: <strong>${sched.start_date}</strong> s.d. <strong>${sched.end_date}</strong>`;
+                let hintHtml = `<i class="bi bi-calendar-range text-primary me-1"></i> Rentang Jadwal: <strong>${sched.start_date || '-'}</strong> s.d. <strong>${sched.end_date || '-'}</strong>`;
+                if (sched.execution_date_label) {
+                    hintHtml += ` &bull; <span class="text-success fw-semibold">Tgl Lapangan: ${sched.execution_date_label}</span>`;
+                }
+                actDateHint.innerHTML = hintHtml;
             }
             onActivityDateChange('create');
+        }
+
+        const safeText = (val) => String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+
+        let skSummaryHtml = '';
+        if (sched.sk_number || sched.sk_subject || sched.sk_document_link) {
+            const skParts = [];
+            if (sched.sk_number) skParts.push(`SK: <strong>${safeText(sched.sk_number)}</strong>`);
+            if (sched.sk_date) skParts.push(`(${safeText(sched.sk_date)})`);
+            if (sched.sk_subject) skParts.push(`&bull; ${safeText(sched.sk_subject)}`);
+            let linkHtml = '';
+            if (sched.sk_document_link && /^https?:\/\//i.test(String(sched.sk_document_link).trim())) {
+                linkHtml = ` <a href="${safeText(String(sched.sk_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen SK</a>`;
+            }
+            skSummaryHtml = `<div class="mt-1 small"><i class="bi bi-file-earmark-text me-1"></i>${skParts.join(' ')}${linkHtml}</div>`;
         }
 
         // Penguncian Kuota Perjadin
         if (sched.is_locked) {
             if (banner) {
-                banner.className = 'alert alert-danger py-2 px-3 mb-3 d-flex align-items-center gap-2 small fw-semibold';
-                bannerText.innerHTML = `<i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i> <span>KUOTA PERJADIN HABIS: Jatah kuota untuk jadwal ini adalah <strong>${sched.perjadin_quota} laporan</strong>, dan sudah terpakai <strong>${sched.used_count} laporan</strong>. Anda tidak dapat membuat laporan lagi untuk agenda ini.</span>`;
+                banner.className = 'alert alert-danger py-2 px-3 mb-3 d-flex align-items-start gap-2 small fw-semibold';
+                bannerText.innerHTML = `<i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i> <div><span>KUOTA PERJADIN HABIS: Jatah kuota untuk jadwal ini adalah <strong>${sched.used_count}/${sched.perjadin_quota} laporan</strong>. Anda tidak dapat membuat laporan lagi untuk agenda ini.</span>${skSummaryHtml}</div>`;
             }
             if (submitBtn) {
                 submitBtn.disabled = true;
@@ -1446,13 +1483,19 @@
             }
         } else {
             if (banner) {
-                banner.className = 'alert alert-success py-2 px-3 mb-3 d-flex align-items-center gap-2 small';
-                bannerText.innerHTML = `<i class="bi bi-check-circle-fill text-success fs-5"></i> <span>Kuota Perjadin Tersedia: Sisa <strong>${sched.remaining_quota}</strong> dari <strong>${sched.perjadin_quota}</strong> laporan (Satuan: <strong>${sched.perjadin_unit}</strong>). Data jadwal otomatis dilengkapi.</span>`;
+                banner.className = 'alert alert-success py-2 px-3 mb-3 d-flex align-items-start gap-2 small';
+                bannerText.innerHTML = `<i class="bi bi-check-circle-fill text-success fs-5"></i> <div><span>Kuota Perjadin: <strong>${sched.used_count}/${sched.perjadin_quota}</strong> (Sisa <strong>${sched.remaining_quota}</strong> laporan, Satuan: <strong>${sched.perjadin_unit}</strong>). Data jadwal otomatis dilengkapi.</span>${skSummaryHtml}</div>`;
             }
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.title = '';
             }
+        }
+
+        const createRecAlert = document.getElementById('create_receipt_alert');
+        if (createRecAlert) {
+            const expectedCost = Number(sched.transport_cost || 0) + (String(sched.perjadin_unit || '').toUpperCase() === 'OP' ? Number(sched.daily_allowance || 0) : 0);
+            createRecAlert.classList.toggle('d-none', !(expectedCost > 170000));
         }
     }
 

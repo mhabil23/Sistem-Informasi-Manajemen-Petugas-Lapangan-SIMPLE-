@@ -167,6 +167,19 @@
                     'in_progress' => ['class' => 'bg-warning-subtle text-warning-emphasis border-warning-subtle', 'icon' => 'bi-hourglass-split', 'label' => 'Berlangsung'],
                     default => ['class' => 'bg-primary-subtle text-primary border-primary-subtle', 'icon' => 'bi-clock', 'label' => 'Terjadwal'],
                 };
+                $perjadinInfo = $item->getOfficerPerjadinInfo(auth()->id());
+                $quotaUsed = (int) ($perjadinInfo['used'] ?? 0);
+                $quotaTotal = (int) ($perjadinInfo['quota'] ?? 0);
+                $quotaRemaining = (int) ($perjadinInfo['remaining'] ?? 0);
+                $quotaUnit = strtoupper($perjadinInfo['unit'] ?? 'OK');
+                $resolvedDest = $perjadinInfo['destination_location'] ?: ($item->destination_location ?: ($item->location ?: '-'));
+                $execDateIso = $perjadinInfo['execution_date'] ?? null;
+                $translokCost = $perjadinInfo['transport_cost'] ?? null;
+                $dailyCost = $perjadinInfo['daily_allowance'] ?? null;
+                $skNum = $perjadinInfo['sk_number'] ?? null;
+                $skDateIso = $perjadinInfo['sk_date'] ?? null;
+                $skSubject = $perjadinInfo['sk_subject'] ?? null;
+                $skLink = $perjadinInfo['sk_document_link'] ?? null;
             @endphp
             <div class="col-12 col-lg-6">
                 <div class="bento-card h-100 d-flex flex-column justify-content-between">
@@ -177,6 +190,10 @@
                                 <span>{{ $item->start_time ? $item->start_time->translatedFormat('l, d F Y') : '-' }}</span>
                             </span>
                             <div class="schedule-badges">
+                                <span class="badge {{ $quotaRemaining > 0 ? 'bg-success-subtle text-success border-success-subtle' : 'bg-secondary-subtle text-secondary border-secondary-subtle' }} border rounded-pill fw-bold schedule-pill" title="Terpakai {{ $quotaUsed }} dari {{ $quotaTotal }} kuota perjadin ({{ $quotaUnit }})">
+                                    <i class="bi bi-briefcase-fill"></i>
+                                    <span>Kuota: {{ $quotaUsed }}/{{ $quotaTotal }} {{ $quotaUnit }}</span>
+                                </span>
                                 <span class="badge {{ $statusBadge['class'] }} border rounded-pill fw-bold schedule-pill">
                                     <i class="bi {{ $statusBadge['icon'] }}"></i>
                                     <span>{{ $statusBadge['label'] }}</span>
@@ -196,10 +213,31 @@
                             </span>
                         </div>
 
+                        @if($execDateIso)
+                            <div class="schedule-meta-row text-success fw-semibold">
+                                <i class="bi bi-calendar2-check"></i>
+                                <span class="schedule-meta-text"><strong>Tgl Pelaksanaan Lapangan:</strong> {{ \Carbon\Carbon::parse($execDateIso)->translatedFormat('d M Y') }}</span>
+                            </div>
+                        @endif
+
                         <div class="schedule-meta-row text-secondary">
                             <i class="bi bi-geo-alt-fill text-danger"></i>
-                            <span class="schedule-meta-text"><strong>Lokasi:</strong> {{ $item->location ?: '-' }}</span>
+                            <span class="schedule-meta-text"><strong>Lokasi Tujuan:</strong> {{ $resolvedDest }}</span>
                         </div>
+
+                        @if($translokCost !== null || ($quotaUnit === 'OP' && $dailyCost !== null))
+                            <div class="schedule-meta-row text-muted">
+                                <i class="bi bi-cash-coin text-success"></i>
+                                <span class="schedule-meta-text">
+                                    @if($translokCost !== null)
+                                        <strong>Translok:</strong> Rp {{ number_format((int) $translokCost, 0, ',', '.') }}
+                                    @endif
+                                    @if($quotaUnit === 'OP' && $dailyCost !== null)
+                                        &bull; <strong>Uang Harian:</strong> Rp {{ number_format((int) $dailyCost, 0, ',', '.') }}
+                                    @endif
+                                </span>
+                            </div>
+                        @endif
 
                         @if($item->assignment)
                             <div class="schedule-meta-row text-muted mb-0">
@@ -208,6 +246,30 @@
                             </div>
                         @endif
                     </div>
+
+                    @if($skNum || $skSubject || $skLink)
+                        <div class="schedule-notes-box mt-2">
+                            <div class="fw-semibold text-dark mb-0.5">
+                                <i class="bi bi-file-earmark-text text-primary me-1"></i>Dasar Perjalanan Dinas (SK)
+                            </div>
+                            @if($skNum || $skDateIso)
+                                <div class="small text-secondary">
+                                    @if($skNum) Nomor SK: <strong>{{ $skNum }}</strong> @endif
+                                    @if($skDateIso) ({{ \Carbon\Carbon::parse($skDateIso)->translatedFormat('d M Y') }}) @endif
+                                </div>
+                            @endif
+                            @if($skSubject)
+                                <div class="small text-muted">{{ $skSubject }}</div>
+                            @endif
+                            @if($skLink && preg_match('/^https?:\/\//i', trim($skLink)))
+                                <div class="mt-1">
+                                    <a href="{{ trim($skLink) }}" target="_blank" rel="noopener noreferrer" class="small fw-semibold text-primary text-decoration-none">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Buka Dokumen SK
+                                    </a>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
 
                     @if($item->notes)
                         <div class="schedule-notes-box">

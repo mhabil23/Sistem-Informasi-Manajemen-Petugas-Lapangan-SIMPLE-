@@ -136,6 +136,13 @@
     background: #FFFBEB;
     border-color: #FDE68A;
 }
+.bento-action-btn.btn-duplicate {
+    color: #0284C7;
+}
+.bento-action-btn.btn-duplicate:hover {
+    background: #F0F9FF;
+    border-color: #BAE6FD;
+}
 .bento-action-btn.btn-delete {
     color: #DC2626;
 }
@@ -193,7 +200,7 @@
 <div class="bento-card-clean p-3 mb-3">
     <form method="GET" action="{{ route('admin.schedules.index') }}" class="row g-2 align-items-center">
         <!-- 1. Pilih Kegiatan -->
-        <div class="col-xl-2 col-lg-2 col-md-6">
+        <div class="col-xl-3 col-lg-4 col-md-6">
             <select name="assignment_id" id="filter_sched_assignment" class="form-select" onchange="syncFilterAgendaOptions(false)">
                 <option value="">-- Pilih Kegiatan --</option>
                 @foreach($assignments as $assignment)
@@ -203,7 +210,7 @@
         </div>
 
         <!-- 2. Pilih Agenda -->
-        <div class="col-xl-2 col-lg-2 col-md-6">
+        <div class="col-xl-3 col-lg-4 col-md-6">
             <select name="agenda" id="filter_sched_agenda" class="form-select" data-selected="{{ request('agenda') }}">
                 <option value="">-- Pilih Agenda --</option>
                 @foreach(($agendaItems ?? collect())->pluck('title')->unique() as $agendaTitle)
@@ -213,7 +220,7 @@
         </div>
 
         <!-- 3. Seluruh Petugas -->
-        <div class="col-xl-2 col-lg-2 col-md-4">
+        <div class="col-xl-2 col-lg-4 col-md-4">
             <select name="officer_role" id="filter_sched_officer_role" class="form-select">
                 <option value="" {{ request('officer_role') === '' || request('officer_role') === null ? 'selected' : '' }}>Seluruh petugas</option>
                 <option value="PPL" {{ request('officer_role') === 'PPL' ? 'selected' : '' }}>Hanya PPL</option>
@@ -224,7 +231,7 @@
         </div>
 
         <!-- 4. Pilih Status -->
-        <div class="col-xl-2 col-lg-2 col-md-4">
+        <div class="col-xl-2 col-lg-6 col-md-4">
             <select name="status" class="form-select">
                 <option value="">-- Pilih Status Jadwal --</option>
                 <option value="scheduled" {{ request('status') === 'scheduled' ? 'selected' : '' }}>Terjadwal</option>
@@ -234,8 +241,19 @@
             </select>
         </div>
 
-        <!-- 5. Kolom Search (Terakhir) -->
-        <div class="col-xl-3 col-lg-3 col-md-8">
+        <!-- 5. Urutan Tampil -->
+        <div class="col-xl-2 col-lg-6 col-md-4">
+            @php $currentSort = request('sort', 'latest_created'); @endphp
+            <select name="sort" id="filter_sched_sort" class="form-select" onchange="this.form.submit()" title="Urutan Tampil Daftar Agenda">
+                <option value="latest_created" {{ $currentSort === 'latest_created' ? 'selected' : '' }}>Terakhir Dibuat</option>
+                <option value="oldest_created" {{ $currentSort === 'oldest_created' ? 'selected' : '' }}>Paling Awal Dibuat</option>
+                <option value="start_asc" {{ $currentSort === 'start_asc' ? 'selected' : '' }}>Tanggal Terdekat</option>
+                <option value="start_desc" {{ $currentSort === 'start_desc' ? 'selected' : '' }}>Tanggal Terjauh</option>
+            </select>
+        </div>
+
+        <!-- 6. Kolom Search (Terakhir) -->
+        <div class="col-xl-10 col-lg-9 col-md-8">
             <div class="input-group">
                 <span class="input-group-text bg-white border-end-0 text-muted">
                     <i class="bi bi-search"></i>
@@ -249,11 +267,11 @@
         </div>
 
         <!-- Tombol Filter & Reset -->
-        <div class="col-xl-1 col-lg-1 col-md-4 d-flex gap-2">
+        <div class="col-xl-2 col-lg-3 col-md-4 d-flex gap-2">
             <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2" title="Terapkan Filter">
-                <i class="bi bi-funnel-fill"></i>
+                <i class="bi bi-funnel-fill me-1"></i> Filter
             </button>
-            @if(request()->hasAny(['search', 'status', 'officer_role', 'assignment_id', 'agenda']))
+            @if(request()->hasAny(['search', 'status', 'officer_role', 'assignment_id', 'agenda']) || (request()->filled('sort') && request('sort') !== 'latest_created'))
                 <a href="{{ route('admin.schedules.index') }}" class="btn btn-outline-secondary rounded-pill px-3 d-flex align-items-center justify-content-center" title="Reset Filter">
                     <i class="bi bi-arrow-clockwise"></i>
                 </a>
@@ -291,12 +309,12 @@
             <thead>
                 <tr>
                     <th style="width: 17%;"><i class="bi bi-calendar-event me-1 text-primary"></i> Waktu &amp; Tanggal</th>
-                    <th style="width: 21%;"><i class="bi bi-journal-text me-1 text-muted"></i> Nama Agenda</th>
+                    <th style="width: 19%;"><i class="bi bi-journal-text me-1 text-muted"></i> Nama Agenda</th>
                     <th style="width: 16%;"><i class="bi bi-briefcase me-1 text-muted"></i> Kegiatan Terkait</th>
                     <th style="width: 14%;"><i class="bi bi-people-fill me-1 text-primary"></i> Petugas</th>
                     <th style="width: 13%;"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Lokasi</th>
                     <th class="text-center" style="width: 8%;"><i class="bi bi-activity me-1 text-warning"></i> Status</th>
-                    <th class="text-end pe-3" style="width: 11%;">Aksi</th>
+                    <th class="text-end pe-3" style="width: 13%;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
@@ -395,6 +413,17 @@
                                             onclick="openEditScheduleModal({{ json_encode($item) }})">
                                         <i class="bi bi-pencil-square"></i>
                                     </button>
+
+                                    <!-- Duplikat -->
+                                    <form method="POST" action="{{ route('admin.schedules.duplicate', $item) }}" class="d-inline" onsubmit="return confirm('Duplikat jadwal agenda ini beserta seluruh daftar petugasnya?');">
+                                        @csrf
+                                        <button type="submit" 
+                                                class="bento-action-btn btn-duplicate" 
+                                                title="Duplikat Jadwal" 
+                                                data-bs-toggle="tooltip">
+                                            <i class="bi bi-copy"></i>
+                                        </button>
+                                    </form>
 
                                     <!-- Hapus -->
                                     <form method="POST" action="{{ route('admin.schedules.destroy', $item) }}" class="d-inline" onsubmit="return confirm('Hapus jadwal agenda ini?');">

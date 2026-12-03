@@ -952,7 +952,7 @@
                             'roleOptions' => $modalRoleOptions,
                             'inputName' => 'activity_roles[]',
                             'checkboxClass' => 'assign-role-checkbox',
-                            'selectedRoles' => [$surveyRoles[0] ?? 'PPL'],
+                            'selectedRoles' => [],
                             'idPrefix' => 'assign_role_',
                             'inputType' => 'radio',
                         ])
@@ -1166,13 +1166,6 @@
                 if (badgeIcon) badgeIcon.className = 'bi bi-people-fill text-primary';
             }
         }
-
-        if (count === 1) {
-            const singleRoleTarget = (selected[0].memberType === 'Organik') ? 'PML' : 'PPL';
-            document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
-                cb.checked = (cb.value === singleRoleTarget);
-            });
-        }
     }
 
     function switchAssignMode(mode) {
@@ -1253,11 +1246,6 @@
             badgeIcon.className = (memberType === 'Organik') ? 'bi bi-briefcase-fill text-success' : 'bi bi-person-check-fill text-info';
         }
 
-        const targetRole = (memberType === 'Organik') ? 'PML' : 'PPL';
-        document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
-            cb.checked = (cb.value === targetRole);
-        });
-
         const originInput = document.getElementById('assign_origin_location');
         if (originInput && opt) {
             const resolvedOrigin = opt.getAttribute('data-origin') || '';
@@ -1278,16 +1266,19 @@
     // Default mode: disable multi checkboxes initially so single select user_id is submitted
     document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('.assign-modal-officer-checkbox').forEach(cb => cb.disabled = true);
+
+        const assignModalEl = document.getElementById('assignOfficerModal');
+        if (assignModalEl) {
+            assignModalEl.addEventListener('show.bs.modal', function() {
+                assignModalEl.querySelectorAll('.assign-role-checkbox').forEach(cb => {
+                    cb.checked = false;
+                });
+            });
+        }
     });
 
     function onAssignModalGroupSelected(groupKey) {
-        let targetRole = 'PPL';
-        if (groupKey === 'pml' || groupKey === 'organik') {
-            targetRole = 'PML';
-        }
-        document.querySelectorAll('#assignOfficerModal .assign-role-checkbox').forEach(cb => {
-            cb.checked = (cb.value === targetRole);
-        });
+        // Biarkan role tetap kosong hingga admin memilih secara manual
     }
 
     function validateAssignOfficerForm(formEl) {

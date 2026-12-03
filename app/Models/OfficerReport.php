@@ -213,6 +213,37 @@ class OfficerReport extends Model
             }
         }
 
+        if ($this->schedule) {
+            $slot = $this->user_id ? $this->schedule->getOfficerQuotaRecord((int) $this->user_id) : null;
+            $unit = strtoupper((string) ($slot?->perjadin_unit ?? $this->schedule->perjadin_unit ?? ''));
+            if (in_array($unit, [Schedule::UNIT_OK, Schedule::UNIT_OP], true)) {
+                $originLoc = trim((string) ($this->origin_location ?: ($this->schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara')));
+                $destLoc = trim((string) ($this->destination_location ?: ($slot?->resolvedDestinationLocation($this->schedule) ?? ($this->display_location ?: 'Lokasi Tugas'))));
+                $transport = $slot?->resolvedTransportCost($this->schedule)
+                    ?? $this->schedule->transport_cost
+                    ?? Schedule::DEFAULT_TRANSPORT_COST;
+
+                $scheduleItems = [
+                    [
+                        'description' => "Biaya translok dari {$originLoc} ke {$destLoc} (P.P.) selama 1 hari",
+                        'amount' => (int) $transport,
+                    ],
+                ];
+
+                if ($unit === Schedule::UNIT_OP) {
+                    $daily = $slot?->resolvedDailyAllowance($this->schedule)
+                        ?? $this->schedule->daily_allowance
+                        ?? Schedule::DEFAULT_DAILY_ALLOWANCE;
+                    $scheduleItems[] = [
+                        'description' => 'Uang harian perjalanan dinas dalam kota lebih dari 8 jam (1 hari)',
+                        'amount' => (int) $daily,
+                    ];
+                }
+
+                return $scheduleItems;
+            }
+        }
+
         $origin = $this->display_location ?: 'Lokasi Tugas';
         return [
             [

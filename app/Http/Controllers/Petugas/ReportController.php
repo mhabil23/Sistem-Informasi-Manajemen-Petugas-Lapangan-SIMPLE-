@@ -29,7 +29,7 @@ class ReportController extends Controller
     {
         $userId = Auth::id();
 
-        $query = OfficerReport::with(['assignment', 'schedule', 'reviewer', 'attachments'])
+        $query = OfficerReport::with(['assignment', 'schedule.scheduleOfficers', 'reviewer', 'attachments'])
             ->where('user_id', $userId);
 
         if ($search = $request->input('search')) {
@@ -59,7 +59,7 @@ class ReportController extends Controller
         $basisDefaults = OfficerReport::getMasterBasisSettings();
 
         // Ambil jadwal lapangan yang relevan bagi petugas untuk Auto-Fill dan Kunci Kuota Perjadin
-        $schedulesQuery = \App\Models\Schedule::with(['assignment', 'scheduleOfficers'])
+        $schedulesQuery = \App\Models\Schedule::with(['assignment.assignmentOfficers', 'scheduleOfficers', 'reports'])
             ->where(function ($q) use ($userId, $myAssignmentIds) {
                 $q->whereHas('scheduleOfficers', function ($sq) use ($userId) {
                     $sq->where('user_id', $userId);
@@ -80,7 +80,7 @@ class ReportController extends Controller
             $remaining = $info['remaining'];
             $isLocked = $info['is_locked'];
 
-            $dest = $s->destination_location ?: ($s->location ?: 'Kabupaten Kolaka Utara');
+            $dest = $info['destination_location'] ?: ($s->destination_location ?: ($s->location ?: 'Kabupaten Kolaka Utara'));
             $origin = $s->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara';
 
             // Narasi otomatis menyesuaikan satuan OK vs OP
@@ -89,6 +89,9 @@ class ReportController extends Controller
             } else {
                 $narrative = "Perjalanan Dinas Biasa dalam kota sampai dengan 8 jam dalam rangka {$s->title} di {$dest}.";
             }
+
+            $execDateIso = $info['execution_date'];
+            $skDateIso = $info['sk_date'];
 
             return [
                 'id' => $s->id,
@@ -103,6 +106,16 @@ class ReportController extends Controller
                 'used_count' => $used,
                 'remaining_quota' => $remaining,
                 'is_locked' => $isLocked,
+                'slot_count' => $info['slot_count'] ?? 1,
+                'execution_date_iso' => $execDateIso,
+                'execution_date_label' => $execDateIso ? \Carbon\Carbon::parse($execDateIso)->translatedFormat('d M Y') : null,
+                'transport_cost' => $info['transport_cost'],
+                'daily_allowance' => $info['daily_allowance'],
+                'sk_number' => $info['sk_number'],
+                'sk_date' => $skDateIso ? \Carbon\Carbon::parse($skDateIso)->translatedFormat('d M Y') : null,
+                'sk_date_iso' => $skDateIso,
+                'sk_subject' => $info['sk_subject'],
+                'sk_document_link' => $info['sk_document_link'],
                 'purpose_narrative' => $narrative,
                 'start_date' => $s->start_time ? $s->start_time->format('d/m/Y') : null,
                 'end_date' => $s->end_time ? $s->end_time->format('d/m/Y') : null,
@@ -149,8 +162,9 @@ class ReportController extends Controller
 
         // 1. Validasi Penguncian Kuota Perjadin & Batas Rentang Jadwal Kegiatan
         $schedule = null;
+        $scheduleOfficerInfo = null;
         if (!empty($validated['schedule_id'])) {
-            $schedule = \App\Models\Schedule::with('scheduleOfficers')->find($validated['schedule_id']);
+            $schedule = \App\Models\Schedule::with(['assignment.assignmentOfficers', 'scheduleOfficers'])->find($validated['schedule_id']);
             if ($schedule) {
                 $schedStart = $schedule->start_time ? $schedule->start_time->format('Y-m-d') : null;
                 $schedEnd = $schedule->end_time ? $schedule->end_time->format('Y-m-d') : null;
@@ -162,9 +176,9 @@ class ReportController extends Controller
                     return back()->with('error', "Tanggal Perjalanan Dinas (" . \Carbon\Carbon::parse($activityDate)->translatedFormat('d F Y') . ") tidak boleh melewati batas akhir jadwal kegiatan (" . \Carbon\Carbon::parse($schedEnd)->translatedFormat('d F Y') . ").")->withInput();
                 }
 
-                $info = $schedule->getOfficerPerjadinInfo($user->id);
-                if ($info['is_locked']) {
-                    return back()->with('error', "Kuota laporan perjalanan dinas untuk jadwal '{$schedule->title}' telah habis (Jatah kuota: {$info['quota']}, telah dibuat: {$info['used']}). Anda tidak dapat mengirim laporan baru untuk jadwal ini.")->withInput();
+                $scheduleOfficerInfo = $schedule->getOfficerPerjadinInfo($user->id);
+                if ($scheduleOfficerInfo['is_locked']) {
+                    return back()->with('error', "Kuota laporan perjalanan dinas untuk jadwal '{$schedule->title}' telah habis (Jatah kuota: {$scheduleOfficerInfo['quota']}, telah dibuat: {$scheduleOfficerInfo['used']}). Anda tidak dapat mengirim laporan baru untuk jadwal ini.")->withInput();
                 }
             }
         }
@@ -217,7 +231,7 @@ class ReportController extends Controller
             'activity_title' => $validated['activity_title'],
             'activity_location' => $validated['activity_location'] ?? null,
             'origin_location' => $validated['origin_location'] ?? ($schedule?->origin_location ?? 'Kantor BPS Kabupaten Kolaka Utara'),
-            'destination_location' => $validated['destination_location'] ?? ($schedule?->destination_location ?? ($validated['activity_location'] ?? null)),
+            'destination_location' => $validated['destination_location'] ?? ($scheduleOfficerInfo['destination_location'] ?? ($schedule?->destination_location ?? ($validated['activity_location'] ?? null))),
             'work_description' => $validated['work_description'],
             'obstacles' => $validated['obstacles'] ?? null,
             'solutions' => $validated['solutions'] ?? null,

@@ -13,23 +13,22 @@ class ScheduleController extends Controller
     {
         $userId = Auth::id();
 
-        $schedules = Schedule::with('assignment')
-            ->where(function ($q) use ($userId) {
-                $q->where('officer_id', $userId)
-                  ->orWhereNull('officer_id');
-            })
+        $baseQuery = Schedule::where(function ($q) use ($userId) {
+            $q->where('officer_id', $userId)
+              ->orWhereNull('officer_id')
+              ->orWhereHas('scheduleOfficers', function ($sq) use ($userId) {
+                  $sq->where('user_id', $userId);
+              });
+        });
+
+        $schedules = (clone $baseQuery)
+            ->with(['assignment.assignmentOfficers', 'scheduleOfficers', 'reports'])
             ->orderBy('start_time', 'asc')
             ->paginate(10);
 
-        $totalSchedules = Schedule::where(function ($q) use ($userId) {
-                $q->where('officer_id', $userId)
-                  ->orWhereNull('officer_id');
-            })->count();
+        $totalSchedules = (clone $baseQuery)->count();
 
-        $upcomingSchedules = Schedule::where(function ($q) use ($userId) {
-                $q->where('officer_id', $userId)
-                  ->orWhereNull('officer_id');
-            })
+        $upcomingSchedules = (clone $baseQuery)
             ->where('start_time', '>=', now())
             ->count();
 

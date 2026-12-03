@@ -52,32 +52,6 @@ class AssignmentController extends Controller
             $query->where('status', $status);
         }
 
-        // Filter visibility status (Aktif Manual (Admin), Aktif Periode, Nonaktif, Berakhir)
-        if ($visStatus = $request->input('visibility_status')) {
-            $todayStr = now()->toDateString();
-            if ($visStatus === 'manual_active') {
-                $query->where('status', '!=', 'cancelled')
-                      ->where('is_enabled_by_admin', true);
-            } elseif ($visStatus === 'period_active') {
-                $query->where('status', '!=', 'cancelled')
-                      ->where('is_enabled_by_admin', false)
-                      ->whereDate('start_date', '<=', $todayStr)
-                      ->whereDate('end_date', '>=', $todayStr);
-            } elseif ($visStatus === 'ended') {
-                $query->where('status', '!=', 'cancelled')
-                      ->where('is_enabled_by_admin', false)
-                      ->whereDate('end_date', '<', $todayStr);
-            } elseif ($visStatus === 'inactive') {
-                $query->where(function ($iq) use ($todayStr) {
-                    $iq->where('status', 'cancelled')
-                       ->orWhere(function ($sub) use ($todayStr) {
-                           $sub->where('is_enabled_by_admin', false)
-                               ->whereDate('start_date', '>', $todayStr);
-                       });
-                });
-            }
-        }
-
         // Stats
         $totalAssignments = Assignment::count();
         $totalOngoing = Assignment::where('status', 'ongoing')->count();

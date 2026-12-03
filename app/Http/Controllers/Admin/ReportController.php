@@ -26,7 +26,7 @@ class ReportController extends Controller
 
     public function index(Request $request)
     {
-        $query = OfficerReport::with(['user', 'assignment', 'reviewer', 'attachments']);
+        $query = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers', 'reviewer', 'attachments']);
 
         // Search
         if ($search = $request->input('search')) {
@@ -101,13 +101,13 @@ class ReportController extends Controller
         $autoOpenReport = null;
         $autoOpenMode = null;
         if ($editId = $request->input('edit')) {
-            $autoOpenReport = OfficerReport::with(['user', 'assignment', 'reviewer', 'attachments'])->find((int) $editId);
+            $autoOpenReport = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers', 'reviewer', 'attachments'])->find((int) $editId);
             $autoOpenMode = 'edit';
             if (Auth::user()?->isAdmin()) {
                 AdminNotification::markReadForReport((int) $editId);
             }
         } elseif ($inspectId = $request->input('inspect')) {
-            $autoOpenReport = OfficerReport::with(['user', 'assignment', 'reviewer', 'attachments'])->find((int) $inspectId);
+            $autoOpenReport = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers', 'reviewer', 'attachments'])->find((int) $inspectId);
             $autoOpenMode = 'view';
             if (Auth::user()?->isAdmin()) {
                 AdminNotification::markReadForReport((int) $inspectId);
@@ -165,7 +165,7 @@ class ReportController extends Controller
 
     public function show(OfficerReport $report)
     {
-        $report->load(['user', 'assignment', 'reviewer', 'attachments']);
+        $report->load(['user', 'assignment', 'schedule.scheduleOfficers', 'reviewer', 'attachments']);
 
         return response()->json([
             'success' => true,

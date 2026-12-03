@@ -302,7 +302,7 @@
 <!-- Bento Search & Filter Card -->
 <div class="bento-card-clean p-3 mb-3">
     <form method="GET" action="{{ route('admin.assignments.index') }}" class="row g-2 align-items-center">
-        <div class="col-lg-5 col-md-12">
+        <div class="col-lg-7 col-md-12">
             <div class="input-group">
                 <span class="input-group-text bg-white border-end-0 text-muted">
                     <i class="bi bi-search"></i>
@@ -315,7 +315,7 @@
             </div>
         </div>
 
-        <div class="col-lg-2 col-md-4">
+        <div class="col-lg-3 col-md-6">
             <select name="status" class="form-select">
                 <option value="">-- Pilih Status --</option>
                 <option value="ongoing" {{ request('status') === 'ongoing' ? 'selected' : '' }}>Sedang Berjalan</option>
@@ -325,21 +325,11 @@
             </select>
         </div>
 
-        <div class="col-lg-3 col-md-4">
-            <select name="visibility_status" class="form-select">
-                <option value="">-- Status Tampil (Petugas) --</option>
-                <option value="manual_active" {{ request('visibility_status') === 'manual_active' ? 'selected' : '' }}>Aktif Manual (Admin)</option>
-                <option value="period_active" {{ request('visibility_status') === 'period_active' ? 'selected' : '' }}>Aktif Periode</option>
-                <option value="inactive" {{ request('visibility_status') === 'inactive' ? 'selected' : '' }}>Nonaktif</option>
-                <option value="ended" {{ request('visibility_status') === 'ended' ? 'selected' : '' }}>Berakhir</option>
-            </select>
-        </div>
-
-        <div class="col-lg-2 col-md-4 d-flex gap-2">
+        <div class="col-lg-2 col-md-6 d-flex gap-2">
             <button type="submit" class="btn btn-bps-orange flex-fill justify-content-center py-2">
                 <i class="bi bi-funnel-fill"></i> Filter
             </button>
-            @if(request()->hasAny(['search', 'status', 'visibility_status']))
+            @if(request()->hasAny(['search', 'status']))
                 <a href="{{ route('admin.assignments.index') }}" class="btn btn-outline-secondary rounded-pill px-3 d-flex align-items-center justify-content-center" title="Reset Filter">
                     <i class="bi bi-arrow-clockwise"></i>
                 </a>

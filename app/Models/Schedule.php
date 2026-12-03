@@ -11,6 +11,11 @@ class Schedule extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const UNIT_OK = 'OK';
+    public const UNIT_OP = 'OP';
+    public const DEFAULT_TRANSPORT_COST = 170000;
+    public const DEFAULT_DAILY_ALLOWANCE = 150000;
+
     protected $fillable = [
         'title',
         'assignment_id',
@@ -27,6 +32,8 @@ class Schedule extends Model
         'sample_unit',
         'perjadin_quota',
         'perjadin_unit',
+        'transport_cost',
+        'daily_allowance',
     ];
 
     protected function casts(): array
@@ -36,6 +43,51 @@ class Schedule extends Model
             'end_time' => 'datetime',
             'sample_quota' => 'integer',
             'perjadin_quota' => 'integer',
+            'transport_cost' => 'integer',
+            'daily_allowance' => 'integer',
+        ];
+    }
+
+    public static function parseRupiahAmount(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_int($value) || is_float($value)) {
+            return max(0, (int) round((float) $value));
+        }
+
+        $digits = preg_replace('/[^0-9]/', '', (string) $value);
+        if ($digits === '' || $digits === null) {
+            return null;
+        }
+
+        return max(0, (int) $digits);
+    }
+
+    public static function normalizePerjadinCosts(?string $unit, mixed $transportCost = null, mixed $dailyAllowance = null): array
+    {
+        $normalizedUnit = strtoupper(trim((string) $unit));
+        $parsedTransport = self::parseRupiahAmount($transportCost);
+        $parsedDaily = self::parseRupiahAmount($dailyAllowance);
+
+        if ($normalizedUnit === self::UNIT_OK) {
+            return [
+                'transport_cost' => $parsedTransport ?? self::DEFAULT_TRANSPORT_COST,
+                'daily_allowance' => null,
+            ];
+        }
+
+        if ($normalizedUnit === self::UNIT_OP) {
+            return [
+                'transport_cost' => $parsedTransport ?? self::DEFAULT_TRANSPORT_COST,
+                'daily_allowance' => $parsedDaily ?? self::DEFAULT_DAILY_ALLOWANCE,
+            ];
+        }
+
+        return [
+            'transport_cost' => null,
+            'daily_allowance' => null,
         ];
     }
 
@@ -67,32 +119,145 @@ class Schedule extends Model
     }
 
     /**
-     * Dapatkan kuota perjadin dan sisa kuota untuk petugas tertentu.
+     * Dapatkan record alokasi slot utama petugas (atau slot berikutnya sesuai progres).
+     */
+    public function getOfficerQuotaRecord(int $userId, int $usedCount = 0): ?ScheduleOfficer
+    {
+        $rows = $this->relationLoaded('scheduleOfficers')
+            ? $this->scheduleOfficers->where('user_id', $userId)
+            : $this->scheduleOfficers()->where('user_id', $userId)->get();
+
+        $activeRows = $rows->where('is_active', true)
+            ->sortBy(fn (ScheduleOfficer $row) => sprintf(
+                '%s_%010d',
+                $row->execution_date ? $row->execution_date->format('Y-m-d') : '9999-12-31',
+                $row->id
+            ))
+            ->values();
+
+        if ($activeRows->isEmpty()) {
+            return $rows->sortBy('id')->first();
+        }
+
+        $slotIdx = min(max(0, $usedCount), $activeRows->count() - 1);
+        return $activeRows->get($slotIdx);
+    }
+
+    /**
+     * Dapatkan kuota perjadin dan sisa kuota untuk petugas tertentu (termasuk slot duplikat 0/2).
      */
     public function getOfficerPerjadinInfo(int $userId): array
     {
-        $schedOfficer = $this->scheduleOfficers ? $this->scheduleOfficers->firstWhere('user_id', $userId) : null;
+        $rows = $this->relationLoaded('scheduleOfficers')
+            ? $this->scheduleOfficers->where('user_id', $userId)
+            : $this->scheduleOfficers()->where('user_id', $userId)->get();
 
-        $quota = $schedOfficer ? (int) $schedOfficer->perjadin_quota : (int) ($this->perjadin_quota ?? 1);
-        $unit = strtoupper($schedOfficer ? ($schedOfficer->perjadin_unit ?? 'OK') : ($this->perjadin_unit ?? 'OK'));
+        $usedCount = $this->relationLoaded('reports')
+            ? $this->reports->where('user_id', $userId)->count()
+            : OfficerReport::where('user_id', $userId)->where('schedule_id', $this->id)->count();
 
-        $usedCount = OfficerReport::where('user_id', $userId)->where('schedule_id', $this->id)->count();
+        if ($rows->isEmpty()) {
+            $quota = (int) ($this->perjadin_quota ?? 1);
+            $unit = strtoupper($this->perjadin_unit ?? 'OK');
+            $costs = self::normalizePerjadinCosts($unit, $this->transport_cost, $this->daily_allowance);
+            $remainingQuota = max(0, $quota - $usedCount);
+
+            return [
+                'quota' => $quota,
+                'unit' => $unit,
+                'used' => $usedCount,
+                'remaining' => $remainingQuota,
+                'is_locked' => $remainingQuota <= 0,
+                'slot' => null,
+                'slot_count' => 0,
+                'execution_date' => null,
+                'destination_location' => $this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara'),
+                'transport_cost' => $costs['transport_cost'],
+                'daily_allowance' => $costs['daily_allowance'],
+                'sk_number' => null,
+                'sk_date' => null,
+                'sk_subject' => null,
+                'sk_document_link' => null,
+            ];
+        }
+
+        $activeRows = $rows->where('is_active', true)
+            ->sortBy(fn (ScheduleOfficer $row) => sprintf(
+                '%s_%010d',
+                $row->execution_date ? $row->execution_date->format('Y-m-d') : '9999-12-31',
+                $row->id
+            ))
+            ->values();
+
+        if ($activeRows->isEmpty()) {
+            return [
+                'quota' => 0,
+                'unit' => strtoupper($rows->first()?->perjadin_unit ?? ($this->perjadin_unit ?? 'OK')),
+                'used' => $usedCount,
+                'remaining' => 0,
+                'is_locked' => true,
+                'slot' => null,
+                'slot_count' => 0,
+                'execution_date' => null,
+                'destination_location' => $this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara'),
+                'transport_cost' => $this->transport_cost,
+                'daily_allowance' => $this->daily_allowance,
+                'sk_number' => null,
+                'sk_date' => null,
+                'sk_subject' => null,
+                'sk_document_link' => null,
+            ];
+        }
+
+        $quota = (int) $activeRows->sum(fn (ScheduleOfficer $slot) => max(0, (int) ($slot->perjadin_quota ?? 0)));
+        $slotIdx = min($usedCount, $activeRows->count() - 1);
+        /** @var ScheduleOfficer|null $currentSlot */
+        $currentSlot = $activeRows->get($slotIdx);
+
+        $unit = strtoupper($currentSlot?->perjadin_unit ?? ($this->perjadin_unit ?? 'OK'));
         $remainingQuota = max(0, $quota - $usedCount);
-        $isLocked = ($remainingQuota <= 0);
 
         return [
             'quota' => $quota,
             'unit' => $unit,
             'used' => $usedCount,
             'remaining' => $remainingQuota,
-            'is_locked' => $isLocked,
+            'is_locked' => $remainingQuota <= 0,
+            'slot' => $currentSlot,
+            'slot_count' => $activeRows->count(),
+            'execution_date' => $currentSlot?->execution_date?->format('Y-m-d'),
+            'destination_location' => $currentSlot?->resolvedDestinationLocation() ?? ($this->destination_location ?: ($this->location ?: 'Kabupaten Kolaka Utara')),
+            'transport_cost' => $currentSlot?->resolvedTransportCost() ?? $this->transport_cost,
+            'daily_allowance' => $currentSlot?->resolvedDailyAllowance() ?? $this->daily_allowance,
+            'sk_number' => $currentSlot?->sk_number,
+            'sk_date' => $currentSlot?->sk_date?->format('Y-m-d'),
+            'sk_subject' => $currentSlot?->sk_subject,
+            'sk_document_link' => $currentSlot?->sk_document_link,
         ];
     }
 
     public function officers(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
         return $this->belongsToMany(User::class, 'schedule_officers', 'schedule_id', 'user_id')
-                    ->withPivot(['id', 'member_type', 'activity_role', 'sample_quota', 'sample_unit', 'perjadin_quota', 'perjadin_unit', 'is_active', 'notes'])
+                    ->withPivot([
+                        'id',
+                        'member_type',
+                        'activity_role',
+                        'execution_date',
+                        'sample_quota',
+                        'sample_unit',
+                        'perjadin_quota',
+                        'perjadin_unit',
+                        'destination_location',
+                        'transport_cost',
+                        'daily_allowance',
+                        'sk_number',
+                        'sk_date',
+                        'sk_subject',
+                        'sk_document_link',
+                        'is_active',
+                        'notes',
+                    ])
                     ->withTimestamps();
     }
 
