@@ -60,6 +60,8 @@ class OfficerReport extends Model
         'display_location',
         'resolved_officer_name',
         'resolved_officer_nik',
+        'resolved_officer_rank',
+        'resolved_officer_position',
         'resolved_st_text',
         'resolved_signing_date',
         'resolved_expense_items',
@@ -155,6 +157,46 @@ class OfficerReport extends Model
         return $this->user?->nik ?: '-';
     }
 
+    public function getResolvedOfficerRankAttribute(): string
+    {
+        $rawRank = trim((string) ($this->officer_rank ?? ''));
+        if ($rawRank !== '' && $rawRank !== '-') {
+            return $rawRank;
+        }
+
+        $userRank = trim((string) ($this->user?->rank ?? ''));
+        if ($userRank !== '' && $userRank !== '-') {
+            return $userRank;
+        }
+
+        return '-';
+    }
+
+    public function getResolvedOfficerPositionAttribute(): string
+    {
+        $rawPos = trim((string) ($this->officer_position ?? ''));
+        $genericFallbacks = [
+            'Pegawai BPS Kabupaten Kolaka Utara',
+            'Mitra BPS Kabupaten Kolaka Utara',
+        ];
+        if ($rawPos !== '' && $rawPos !== '-' && !in_array($rawPos, $genericFallbacks, true)) {
+            return $rawPos;
+        }
+
+        $userPos = trim((string) ($this->user?->position ?? ''));
+        if ($userPos !== '' && $userPos !== '-') {
+            return $userPos;
+        }
+
+        if ($rawPos !== '' && $rawPos !== '-') {
+            return $rawPos;
+        }
+
+        return $this->user?->isPegawai()
+            ? 'Pegawai BPS Kabupaten Kolaka Utara'
+            : 'Mitra BPS Kabupaten Kolaka Utara';
+    }
+
     public function getResolvedStTextAttribute(): string
     {
         if (!empty($this->st_number)) {
@@ -218,7 +260,7 @@ class OfficerReport extends Model
             $unit = strtoupper((string) ($slot?->perjadin_unit ?? $this->schedule->perjadin_unit ?? ''));
             if (in_array($unit, [Schedule::UNIT_OK, Schedule::UNIT_OP], true)) {
                 $rawOrigin = trim((string) ($this->origin_location ?: ''));
-                if ($rawOrigin === '' || str_contains(strtolower($rawOrigin), 'wilayah tugas')) {
+                if ($rawOrigin === '' || str_contains(strtolower($rawOrigin), 'wilayah asal') || str_contains(strtolower($rawOrigin), 'wilayah tugas')) {
                     $originLoc = $this->user_id
                         ? $this->schedule->resolveOfficerOriginLocation((int) $this->user_id, $slot)
                         : ($this->schedule->origin_location ?: Schedule::ORIGIN_KANTOR_BPS);

@@ -247,7 +247,7 @@
                     </div>
                     <div>
                         <h6 class="fw-bold text-dark mb-0">Informasi Rinci Kegiatan</h6>
-                        <span class="text-muted" style="font-size: 0.72rem;">Detail jadwal, cakupan wilayah, dan dasar pelaksanaan</span>
+                        <span class="text-muted" style="font-size: 0.72rem;">Detail jadwal dan cakupan wilayah pelaksanaan</span>
                     </div>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-1.5">
@@ -275,7 +275,7 @@
             </div>
 
             <div class="row g-3 mb-3">
-                <div class="col-sm-4">
+                <div class="col-sm-6">
                     <div class="text-muted small mb-1"><i class="bi bi-calendar3 me-1 text-primary"></i> Waktu Pelaksanaan</div>
                     <div class="fw-bold text-dark small text-truncate">
                         {{ $assignment->start_date->translatedFormat('d F Y') }} &ndash; {{ $assignment->end_date->translatedFormat('d F Y') }}
@@ -284,39 +284,13 @@
                         {{ $assignment->start_date->diffInDays($assignment->end_date) + 1 }} Hari Kerja
                     </span>
                 </div>
-                <div class="col-sm-4">
+                <div class="col-sm-6">
                     <div class="text-muted small mb-1"><i class="bi bi-geo-alt-fill me-1 text-danger"></i> Lokasi Wilayah</div>
                     <div class="fw-bold text-dark small text-truncate">
                         {{ $assignment->location }}
                     </div>
                 </div>
-                <div class="col-sm-4">
-                    <div class="text-muted small mb-1"><i class="bi bi-pie-chart-fill me-1 text-success"></i> Target Kuota Responden</div>
-                    <div class="fw-bold text-dark">
-                        @if($assignment->target_respondents > 0)
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 rounded-pill" style="font-size: 0.78rem;">
-                                {{ number_format($assignment->target_respondents) }} Sampel
-                            </span>
-                        @else
-                            <span class="text-muted small">Belum Ditentukan</span>
-                        @endif
-                    </div>
-                </div>
             </div>
-
-            @if($assignment->basis_dipa || $assignment->st_number || $assignment->basis_st)
-                <div class="border-top pt-3 mb-3">
-                    <div class="text-muted small fw-bold mb-2">
-                        <i class="bi bi-journal-check text-primary me-1"></i> Dasar Pelaksanaan (Laporan &amp; Pengeluaran Riil):
-                    </div>
-                    <div class="small text-dark mb-1">
-                        <span class="text-muted">1. DIPA:</span> <strong>{{ $assignment->basis_dipa ?? '-' }}</strong>
-                    </div>
-                    <div class="small text-dark">
-                        <span class="text-muted">2. Surat Keputusan:</span> <strong>{{ $assignment->basis_st ?: ($assignment->st_number ?? '-') }}</strong>
-                    </div>
-                </div>
-            @endif
 
             <div class="border-top pt-3 mb-3">
                 <div class="text-muted small mb-1.5 fw-bold">

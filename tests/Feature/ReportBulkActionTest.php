@@ -175,4 +175,162 @@ class ReportBulkActionTest extends TestCase
         $petugasView->assertOk();
         $petugasView->assertSee('name="expense_receipt"', false);
     }
+
+    public function test_admin_can_export_reports_to_excel_and_upload_updates_only_existing_reports(): void
+    {
+        $officer = User::factory()->create([
+            'name' => 'Petugas Export Report',
+            'username' => 'petugas_exp_rep',
+            'nik' => '7408011223344556',
+            'rank' => 'Penata Muda / IIIa',
+            'position' => 'Statistisi Ahli Pertama',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+
+        $report = OfficerReport::create([
+            'report_number' => 'LAP/2026/7701',
+            'user_id' => $officer->id,
+            'officer_name' => $officer->name,
+            'officer_nip' => $officer->nik,
+            'officer_rank' => 'Penata Muda / IIIa',
+            'officer_position' => 'Statistisi Ahli Pertama',
+            'activity_title' => 'Pendataan Uji Excel Laporan',
+            'activity_date' => '2026-12-04',
+            'origin_location' => 'Kantor BPS Kolaka Utara',
+            'activity_location' => 'Kecamatan Lasusua',
+            'destination_location' => 'Kecamatan Lasusua',
+            'work_description' => 'Uraian awal sebelum upload Excel.',
+            'expense_items' => [['description' => 'Translok Lasusua', 'amount' => 170000]],
+            'status' => 'submitted',
+        ]);
+
+        $indexRes = $this->actingAs($this->admin)->get(route('admin.reports.index'));
+        $indexRes->assertOk();
+        $indexRes->assertSee('Download Excel');
+        $indexRes->assertSee('Upload Excel');
+
+        // 1. Export Excel (.xlsx) filtered by search
+        $exportRes = $this->actingAs($this->admin)->get(route('admin.reports.export-excel', [
+            'search' => 'LAP/2026/7701',
+        ]));
+        $exportRes->assertOk();
+        $exportRes->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        $tmpXlsx = tempnam(sys_get_temp_dir(), 'test_rep_exp_') . '.xlsx';
+        file_put_contents($tmpXlsx, $exportRes->streamedContent());
+        try {
+            $rawRows = app(\App\Services\SimpleExcelParser::class)->getRawXlsxRows($tmpXlsx);
+            $this->assertCount(2, $rawRows);
+            $this->assertSame('Nomor Laporan', $rawRows[0]['B'] ?? null);
+            $this->assertSame('Pangkat/Golongan', $rawRows[0]['E'] ?? null);
+            $this->assertSame('Jabatan', $rawRows[0]['F'] ?? null);
+            $this->assertSame('LAP/2026/7701', $rawRows[1]['B'] ?? null);
+            $this->assertSame('Penata Muda / IIIa', $rawRows[1]['E'] ?? null);
+            $this->assertSame('Statistisi Ahli Pertama', $rawRows[1]['F'] ?? null);
+        } finally {
+            @unlink($tmpXlsx);
+        }
+
+        // 2. Preview & Upload edited CSV updating the existing report by Nomor Laporan
+        $csvUpdate = "\xEF\xBB\xBF" .
+            "Nomor Laporan,Nama Pelaksana,Pangkat/Golongan,Jabatan,Nomor Surat Tugas,Tanggal Surat Tugas (YYYY-MM-DD),Lokasi Tujuan,Uraian Hasil Kegiatan,Status Laporan,Catatan Admin\n" .
+            "\"LAP/2026/7701\",\"Petugas Export Report\",\"Penata / IIIc\",\"Statistisi Ahli Muda\",\"B-999/74080/ST/2026\",\"2026-12-03\",\"Kecamatan Wawo\",\"Uraian sudah diperbarui via Excel.\",\"Disetujui\",\"Sudah lengkap & valid.\"\n";
+
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('update_reports.csv', $csvUpdate);
+
+        $previewRes = $this->actingAs($this->admin)->postJson(route('admin.reports.preview-excel'), [
+            'excel_file' => $file,
+        ]);
+        $previewRes->assertOk();
+        $previewRes->assertJsonPath('matched_count', 1);
+        $previewRes->assertJsonPath('unmatched_count', 0);
+
+        $importRes = $this->actingAs($this->admin)->post(route('admin.reports.import-excel'), [
+            'excel_file' => $file,
+        ]);
+        $importRes->assertRedirect();
+        $importRes->assertSessionHas('success');
+
+        $report->refresh();
+        $this->assertSame('Penata / IIIc', $report->officer_rank);
+        $this->assertSame('Statistisi Ahli Muda', $report->officer_position);
+        $this->assertSame('B-999/74080/ST/2026', $report->st_number);
+        $this->assertSame('2026-12-03', $report->st_date?->format('Y-m-d'));
+        $this->assertSame('Kecamatan Wawo', $report->activity_location);
+        $this->assertSame('Uraian sudah diperbarui via Excel.', $report->work_description);
+        $this->assertSame('approved', $report->status);
+        $this->assertSame('Sudah lengkap & valid.', $report->admin_notes);
+        // Existing itemized expense_items are preserved
+        $this->assertSame(170000, $report->total_expense);
+
+        // 3. Unknown Nomor Laporan is rejected without creating new rows
+        $csvUnknown = "\xEF\xBB\xBF" .
+            "Nomor Laporan,Uraian Hasil Kegiatan\n" .
+            "\"LAP/2026/999999\",\"Tidak boleh dibuat baru\"\n";
+        $unknownFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('unknown_report.csv', $csvUnknown);
+
+        $beforeCount = OfficerReport::count();
+        $failImport = $this->actingAs($this->admin)->post(route('admin.reports.import-excel'), [
+            'excel_file' => $unknownFile,
+        ]);
+        $failImport->assertRedirect();
+        $failImport->assertSessionHas('error');
+        $this->assertSame($beforeCount, OfficerReport::count());
+    }
+
+    public function test_admin_can_return_report_from_edit_modal_and_petugas_sees_clickable_perlu_diperbaiki_status(): void
+    {
+        $officer = User::factory()->create([
+            'name' => 'Petugas Uji Kembalikan',
+            'username' => 'petugas_uji_kembalikan',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+
+        $report = OfficerReport::create([
+            'report_number' => 'LAP/2026/6601',
+            'user_id' => $officer->id,
+            'officer_name' => $officer->name,
+            'activity_title' => 'Laporan Uji Dikembalikan Admin',
+            'activity_date' => '2026-12-04',
+            'work_description' => 'Uraian awal sebelum dikembalikan admin.',
+            'status' => 'submitted',
+        ]);
+
+        // Admin index edit modal shows Kembalikan ke Petugas button
+        $adminIndex = $this->actingAs($this->admin)->get(route('admin.reports.index'));
+        $adminIndex->assertOk();
+        $adminIndex->assertSee('Kembalikan ke Petugas');
+
+        // Admin clicks Kembalikan ke Petugas from Edit Inputan Laporan modal
+        $returnRes = $this->actingAs($this->admin)->put(route('admin.reports.update', $report), [
+            'officer_name' => $officer->name,
+            'activity_title' => 'Laporan Uji Dikembalikan Admin',
+            'activity_date' => '2026-12-04',
+            'work_description' => 'Uraian awal sebelum dikembalikan admin.',
+            'admin_notes' => 'Mohon lengkapi dokumentasi foto di lokasi desa.',
+            'after_action' => 'revision_needed',
+        ]);
+        $returnRes->assertRedirect();
+        $returnRes->assertSessionHas('success');
+
+        $report->refresh();
+        $this->assertSame('revision_needed', $report->status);
+        $this->assertSame('Mohon lengkapi dokumentasi foto di lokasi desa.', $report->admin_notes);
+
+        // Officer notice is created
+        $this->assertDatabaseHas('officer_notices', [
+            'user_id' => $officer->id,
+            'type' => 'report_revision',
+        ]);
+
+        // Petugas sees clickable Perlu Diperbaiki badge and revisionNotesModal
+        $petugasRes = $this->actingAs($officer)->get(route('petugas.reports.index'));
+        $petugasRes->assertOk();
+        $petugasRes->assertSee('Perlu Diperbaiki');
+        $petugasRes->assertSee('openRevisionNotesModal(');
+        $petugasRes->assertSee('id="revisionNotesModal"', false);
+        $petugasRes->assertSee('Mohon lengkapi dokumentasi foto di lokasi desa.');
+    }
 }

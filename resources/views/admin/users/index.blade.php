@@ -1729,6 +1729,8 @@
                     <div class="d-flex align-items-center gap-1 flex-wrap mt-0.5">
                         ${item.sobat_id ? `<span class="badge bg-light text-success border font-monospace px-1.5 py-0.2" style="font-size: 0.65rem;">SOBAT: ${escapeHtml(item.sobat_id)}</span>` : ''}
                         ${item.nik ? `<span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.2" style="font-size: 0.65rem;">NIK/NIP: ${escapeHtml(item.nik)}</span>` : ''}
+                        ${item.position ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle px-1.5 py-0.2" style="font-size: 0.65rem;">${escapeHtml(item.position)}</span>` : ''}
+                        ${item.rank ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-1.5 py-0.2" style="font-size: 0.65rem;">${escapeHtml(item.rank)}</span>` : ''}
                     </div>
                 </td>
                 <td>

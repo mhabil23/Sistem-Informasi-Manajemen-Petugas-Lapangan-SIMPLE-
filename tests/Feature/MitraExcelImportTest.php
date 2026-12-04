@@ -219,6 +219,8 @@ class MitraExcelImportTest extends TestCase
             $this->assertNotEmpty($rawRows);
             $this->assertSame('Nama Lengkap', $rawRows[0]['B'] ?? null);
             $this->assertSame('NIK / NIP', $rawRows[0]['C'] ?? null);
+            $this->assertSame('Jabatan', $rawRows[0]['F'] ?? null);
+            $this->assertSame('Pangkat/Golongan', $rawRows[0]['G'] ?? null);
             $this->assertSame('7408012301930001', $rawRows[1]['C'] ?? null);
             $this->assertSame('199010152015032001', $rawRows[2]['C'] ?? null);
         } finally {
@@ -253,5 +255,52 @@ class MitraExcelImportTest extends TestCase
         $indexRes->assertSeeInOrder(['PENGGUNA', 'NIK / NIP', 'STATUS']);
         $indexRes->assertSee('7408011505950001');
         $indexRes->assertSee('199002122019031001');
+    }
+
+    public function test_mitra_excel_imports_jabatan_and_pangkat_golongan_and_syncs_to_perjadin_pdf(): void
+    {
+        $csvImport = "\xEF\xBB\xBF" .
+            "SOBAT ID,Nama Lengkap,NIK / NIP,Email,No Telp,Jabatan,Pangkat/Golongan,Alamat Kecamatan\n" .
+            "740822020222,Narendra Uji,74080123030400004,narendra.uji@bps.go.id,081234567890,Statistisi Ahli Pertama,Penata Muda / IIIa,Lasusua\n";
+
+        $file = UploadedFile::fake()->createWithContent('import_jabatan_pangkat.csv', $csvImport);
+
+        // Preview JSON contains parsed rank & position
+        $previewRes = $this->actingAs($this->admin)->postJson(route('admin.users.preview-mitra'), [
+            'excel_file' => $file,
+        ]);
+        $previewRes->assertOk();
+        $previewRes->assertJsonPath('mitra.0.position', 'Statistisi Ahli Pertama');
+        $previewRes->assertJsonPath('mitra.0.rank', 'Penata Muda / IIIa');
+
+        // Import saves rank & position to database
+        $this->actingAs($this->admin)->post(route('admin.users.import-mitra'), [
+            'excel_file' => $file,
+        ])->assertSessionHas('success');
+
+        $importedUser = User::where('email', 'narendra.uji@bps.go.id')->firstOrFail();
+        $this->assertSame('Statistisi Ahli Pertama', $importedUser->position);
+        $this->assertSame('Penata Muda / IIIa', $importedUser->rank);
+
+        // Existing OfficerReport with placeholder rank/position pulls from User profile in PDF view
+        $report = \App\Models\OfficerReport::create([
+            'report_number' => 'LAP/2026/8801',
+            'user_id' => $importedUser->id,
+            'officer_name' => $importedUser->name,
+            'officer_nip' => $importedUser->nik,
+            'officer_rank' => '-',
+            'officer_position' => 'Pegawai BPS Kabupaten Kolaka Utara',
+            'activity_date' => '2026-12-04',
+            'activity_title' => 'Survei Uji Pangkat Jabatan',
+            'work_description' => 'Melaksanakan pendataan lapangan.',
+            'status' => 'submitted',
+        ]);
+
+        $this->assertSame('Penata Muda / IIIa', $report->resolved_officer_rank);
+        $this->assertSame('Statistisi Ahli Pertama', $report->resolved_officer_position);
+
+        $pdfHtml = view('pdf.officer_report', ['report' => $report->fresh('user')])->render();
+        $this->assertStringContainsString('Penata Muda / IIIa', $pdfHtml);
+        $this->assertStringContainsString('Statistisi Ahli Pertama', $pdfHtml);
     }
 }

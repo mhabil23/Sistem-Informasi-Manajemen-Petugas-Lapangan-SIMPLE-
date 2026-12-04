@@ -41,10 +41,11 @@ class ReportController extends Controller
             });
         }
 
-        if ($status = $request->input('status')) {
-            if ($status !== 'all') {
-                $query->where('status', $status);
-            }
+        $status = $request->input('status', 'all');
+        if ($status === 'ready') {
+            $query->whereRaw('1 = 0');
+        } elseif ($status && $status !== 'all') {
+            $query->where('status', $status);
         }
 
         $totalReports = OfficerReport::where('user_id', $userId)->count();
@@ -56,7 +57,6 @@ class ReportController extends Controller
         $reports = $query->latest('activity_date')->latest('id')->paginate(10)->withQueryString();
 
         $myAssignmentIds = AssignmentOfficer::active()->where('user_id', $userId)->pluck('assignment_id');
-        $myAssignments = Assignment::whereIn('id', $myAssignmentIds)->get();
         $basisDefaults = OfficerReport::getMasterBasisSettings();
 
         // Ambil jadwal lapangan yang relevan bagi petugas untuk Auto-Fill dan Kunci Kuota Perjadin
@@ -72,6 +72,9 @@ class ReportController extends Controller
             })
             ->orderBy('start_time', 'desc')
             ->get();
+
+        $mergedAssignmentIds = $myAssignmentIds->concat($schedulesQuery->pluck('assignment_id')->filter())->unique()->values();
+        $myAssignments = Assignment::whereIn('id', $mergedAssignmentIds)->get();
 
         $mySchedules = $schedulesQuery->map(function ($s) use ($userId) {
             $info = $s->getOfficerPerjadinInfo($userId);
@@ -125,8 +128,33 @@ class ReportController extends Controller
             ];
         });
 
+        $allPendingSlots = \App\Models\Schedule::pendingOfficerSlotsForUser((int) $userId);
+        $pendingPerjadinTotal = $allPendingSlots->count();
+        $readyPerjadinCount = $allPendingSlots->where('can_submit_by_date', true)->count();
+
+        $providedPerjadinSlots = collect();
+        if (in_array((string) ($status ?? 'all'), ['', 'all', 'ready'], true)) {
+            $searchLower = mb_strtolower(trim((string) ($search ?? '')));
+            $providedPerjadinSlots = $allPendingSlots->filter(function (array $slot) use ($searchLower) {
+                if ($searchLower === '') {
+                    return true;
+                }
+                $haystack = mb_strtolower(implode(' ', array_filter([
+                    $slot['title'] ?? '',
+                    $slot['assignment_title'] ?? '',
+                    $slot['destination_location'] ?? '',
+                    $slot['origin_location'] ?? '',
+                    $slot['sk_number'] ?? '',
+                ])));
+                return str_contains($haystack, $searchLower);
+            })->values();
+        }
+
         return view('petugas.reports.index', compact(
             'reports',
+            'providedPerjadinSlots',
+            'pendingPerjadinTotal',
+            'readyPerjadinCount',
             'totalReports',
             'draftCount',
             'submittedCount',

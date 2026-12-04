@@ -186,8 +186,9 @@
                 <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
                 <option value="submitted" {{ request('status') == 'submitted' ? 'selected' : '' }}>Diajukan</option>
                 <option value="reviewing" {{ request('status') == 'reviewing' ? 'selected' : '' }}>Dalam Pemeriksaan</option>
-                <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Revisi</option>
+                <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Diperbaiki</option>
                 <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui</option>
+                <option value="ready" {{ request('status') == 'ready' ? 'selected' : '' }}>Belum Diajukan / Siap Lapor</option>
             </select>
         </div>
 
@@ -211,13 +212,18 @@
             <h6 class="fw-bold text-dark mb-0" style="font-size: 0.98rem;">
                 Daftar Laporan Aktivitas Saya
             </h6>
-            <span class="text-muted" style="font-size: 0.72rem;">Total {{ $reports->total() }} laporan kegiatan tersimpan</span>
+            <span class="text-muted" style="font-size: 0.72rem;">
+                Total {{ $reports->total() }} laporan kegiatan tersimpan
+                @if(($pendingPerjadinTotal ?? 0) > 0)
+                    &bull; <strong class="text-warning-emphasis">{{ $pendingPerjadinTotal }} jatah menunggu pengajuan</strong>
+                @endif
+            </span>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="badge bg-light text-secondary border rounded-pill px-3 py-1.5 font-monospace" style="font-size: 0.75rem;">
                 Halaman {{ $reports->currentPage() }} dari {{ $reports->lastPage() ?: 1 }}
             </span>
-            <button type="button" class="btn btn-bps-orange rounded-pill px-3 py-1.5 shadow-sm" data-bs-toggle="modal" data-bs-target="#createReportModal" style="font-size: 0.82rem;">
+            <button type="button" class="btn {{ ($providedPerjadinSlots ?? collect())->isNotEmpty() ? 'btn-outline-orange' : 'btn-bps-orange' }} rounded-pill px-3 py-1.5 shadow-sm" data-bs-toggle="modal" data-bs-target="#createReportModal" style="font-size: 0.82rem;">
                 <i class="bi bi-plus-circle me-1"></i> Isi Laporan Perjadin Baru
             </button>
         </div>
@@ -237,7 +243,96 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse($reports as $rep)
+                @foreach(($providedPerjadinSlots ?? collect()) as $slot)
+                    @php
+                        $canSubmit = (bool) ($slot['can_submit_by_date'] ?? true);
+                        $availLabel = $slot['available_from_label'] ?? '-';
+                        $translok = $slot['transport_cost'] ?? null;
+                        $daily = $slot['daily_allowance'] ?? null;
+                    @endphp
+                    <tr style="background: #FFFDF7;">
+                        <td>
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 rounded-2 fw-semibold" style="font-size: 0.72rem;">
+                                Disediakan Admin
+                            </span>
+                            @if(($slot['total_user_quota'] ?? 1) > 1)
+                                <div class="mt-1">
+                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-1.5 py-0" style="font-size: 0.65rem;">
+                                        Perjadin #{{ $slot['slot_number'] }}
+                                    </span>
+                                </div>
+                            @endif
+                        </td>
+                        <td>
+                            <div class="fw-bold text-dark text-truncate" style="font-size: 0.84rem;">{{ $slot['title'] }}</div>
+                            <small class="text-muted text-truncate d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.72rem;">
+                                <i class="bi bi-briefcase text-secondary"></i> {{ $slot['assignment_title'] }}
+                                &bull; <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">{{ $slot['perjadin_unit'] }}</span>
+                            </small>
+                            <div class="text-muted text-truncate mt-0.5" style="font-size: 0.69rem;">
+                                <i class="bi bi-geo-alt text-danger me-0.5"></i>{{ $slot['origin_location'] }} &rarr; {{ $slot['destination_location'] }}
+                            </div>
+                        </td>
+                        <td>
+                            <div class="small fw-semibold text-secondary d-flex align-items-center gap-1" style="font-size: 0.76rem;">
+                                <i class="bi bi-calendar3 text-primary"></i> {{ $availLabel }}
+                            </div>
+                            @if($slot['start_date'] && $slot['end_date'])
+                                <div class="text-muted" style="font-size: 0.67rem;">
+                                    {{ $slot['start_date'] }} - {{ $slot['end_date'] }}
+                                </div>
+                            @endif
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1.5 align-items-center mb-0.5" style="font-size: 0.72rem;">
+                                @if($translok !== null)
+                                    <span class="badge bg-light text-dark border">Translok: Rp {{ number_format($translok, 0, ',', '.') }}</span>
+                                @endif
+                                @if(($slot['perjadin_unit'] ?? 'OK') === 'OP' && $daily !== null)
+                                    <span class="badge bg-light text-dark border">Harian: Rp {{ number_format($daily, 0, ',', '.') }}</span>
+                                @endif
+                            </div>
+                            @if(!empty($slot['sk_number']))
+                                <div class="text-muted text-truncate" style="font-size: 0.7rem;" title="{{ $slot['sk_number'] }}">
+                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $slot['sk_number'] }}
+                                </div>
+                            @endif
+                        </td>
+                        <td class="text-center">
+                            @if($canSubmit)
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-1 rounded-pill" style="font-size: 0.72rem; font-weight: 600;">
+                                    <i class="bi bi-hourglass-split me-1"></i> Belum Diajukan
+                                </span>
+                                <div class="text-success fw-semibold mt-1" style="font-size: 0.65rem;">Siap Lapor</div>
+                            @else
+                                <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2.5 py-1 rounded-pill" style="font-size: 0.72rem; font-weight: 600;">
+                                    <i class="bi bi-clock-history me-1"></i> Belum Waktunya
+                                </span>
+                                <div class="text-muted mt-1" style="font-size: 0.65rem;">Mulai {{ $availLabel }}</div>
+                            @endif
+                        </td>
+                        <td class="text-end pe-3">
+                            @if($canSubmit)
+                                <button type="button"
+                                        class="btn btn-bps-orange btn-sm rounded-pill px-3 py-1.5 fw-semibold shadow-sm"
+                                        style="font-size: 0.74rem;"
+                                        onclick='openProvidedPerjadinModal(@json($slot))'>
+                                    <i class="bi bi-pencil-fill me-1"></i> Lengkapi &amp; Ajukan
+                                </button>
+                            @else
+                                <button type="button"
+                                        class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 fw-semibold"
+                                        style="font-size: 0.72rem;"
+                                        disabled
+                                        title="Pengajuan dibuka mulai tanggal {{ $availLabel }}">
+                                    <i class="bi bi-lock me-1"></i> Tersedia {{ $availLabel }}
+                                </button>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+
+                @foreach($reports as $rep)
                     <tr>
                         <td>
                             <span class="badge bg-light text-dark border font-monospace px-2.5 py-1.5 rounded-2" style="font-size: 0.78rem; font-weight: 600;">
@@ -274,9 +369,13 @@
                                     <i class="bi bi-check2-circle me-1"></i> Disetujui
                                 </span>
                             @elseif($rep->status === 'revision_needed')
-                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1 rounded-pill" style="font-size: 0.72rem; font-weight: 600;">
-                                    <i class="bi bi-exclamation-triangle-fill me-1"></i> Perlu Revisi
-                                </span>
+                                <button type="button"
+                                        class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1 rounded-pill"
+                                        style="font-size: 0.72rem; font-weight: 600; cursor: pointer;"
+                                        title="Klik untuk melihat catatan perbaikan dari Admin"
+                                        onclick='openRevisionNotesModal(@json($rep))'>
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i> Perlu Diperbaiki <i class="bi bi-chat-left-text ms-1"></i>
+                                </button>
                             @elseif($rep->status === 'reviewing' || $rep->status === 'submitted')
                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1 rounded-pill" style="font-size: 0.72rem; font-weight: 600;">
                                     <i class="bi bi-send-fill me-1"></i> Diajukan
@@ -357,7 +456,9 @@
                             </div>
                         </td>
                     </tr>
-                @empty
+                @endforeach
+
+                @if($reports->isEmpty() && ($providedPerjadinSlots ?? collect())->isEmpty())
                     <tr>
                         <td colspan="6" class="text-center py-5">
                             <div class="py-4">
@@ -374,14 +475,96 @@
                             </div>
                         </td>
                     </tr>
-                @endforelse
+                @endif
             </tbody>
         </table>
     </div>
 
     <!-- MODE MOBILE / HP: Daftar Kartu Laporan Responsif -->
     <div class="d-block d-md-none p-3">
-        @forelse($reports as $rep)
+        @foreach(($providedPerjadinSlots ?? collect()) as $slot)
+            @php
+                $canSubmit = (bool) ($slot['can_submit_by_date'] ?? true);
+                $availLabel = $slot['available_from_label'] ?? '-';
+                $translok = $slot['transport_cost'] ?? null;
+                $daily = $slot['daily_allowance'] ?? null;
+            @endphp
+            <div class="bento-card p-3 mb-3 border border-warning-subtle" style="background: #FFFDF7;">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <div>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mb-1" style="font-size: 0.7rem;">
+                            Disediakan Admin
+                        </span>
+                        @if(($slot['total_user_quota'] ?? 1) > 1)
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1 ms-1" style="font-size: 0.66rem;">
+                                Perjadin #{{ $slot['slot_number'] }}
+                            </span>
+                        @endif
+                        <h6 class="fw-bold text-dark mb-0" style="font-size: 0.9rem;">{{ $slot['title'] }}</h6>
+                        <small class="text-primary fw-medium" style="font-size: 0.75rem;">
+                            {{ $slot['assignment_title'] }}
+                            &bull; <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;">{{ $slot['perjadin_unit'] }}</span>
+                        </small>
+                    </div>
+                    @if($canSubmit)
+                        <span class="badge bg-warning text-dark px-2 py-1 rounded-pill flex-shrink-0" style="font-size: 0.68rem;">
+                            <i class="bi bi-hourglass-split me-0.5"></i> Siap Lapor
+                        </span>
+                    @else
+                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1 rounded-pill flex-shrink-0" style="font-size: 0.68rem;">
+                            <i class="bi bi-clock-history me-0.5"></i> Belum Waktunya
+                        </span>
+                    @endif
+                </div>
+
+                <div class="small text-secondary mb-2.5" style="font-size: 0.75rem;">
+                    <div class="mb-1">
+                        <i class="bi bi-calendar3 text-primary me-1"></i>
+                        <span class="fw-medium text-dark">{{ $availLabel }}</span>
+                        @if($slot['start_date'] && $slot['end_date'])
+                            <span class="text-muted">({{ $slot['start_date'] }} - {{ $slot['end_date'] }})</span>
+                        @endif
+                    </div>
+                    <div class="mb-1">
+                        <i class="bi bi-geo-alt-fill text-danger me-1"></i>
+                        <span>{{ $slot['origin_location'] }} &rarr; {{ $slot['destination_location'] }}</span>
+                    </div>
+                    @if(!empty($slot['sk_number']))
+                        <div class="mb-1 text-truncate">
+                            <i class="bi bi-file-earmark-text text-primary me-1"></i>
+                            <span>ST: {{ $slot['sk_number'] }}</span>
+                        </div>
+                    @endif
+                    <div class="d-flex flex-wrap gap-1 mt-1">
+                        @if($translok !== null)
+                            <span class="badge bg-light text-dark border" style="font-size: 0.68rem;">Translok: Rp {{ number_format($translok, 0, ',', '.') }}</span>
+                        @endif
+                        @if(($slot['perjadin_unit'] ?? 'OK') === 'OP' && $daily !== null)
+                            <span class="badge bg-light text-dark border" style="font-size: 0.68rem;">Harian: Rp {{ number_format($daily, 0, ',', '.') }}</span>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="pt-2 border-top">
+                    @if($canSubmit)
+                        <button type="button"
+                                class="btn btn-bps-orange btn-sm rounded-pill w-100 py-1.5 fw-semibold shadow-sm"
+                                onclick='openProvidedPerjadinModal(@json($slot))'>
+                            <i class="bi bi-pencil-fill me-1"></i> Lengkapi &amp; Ajukan
+                        </button>
+                    @else
+                        <button type="button"
+                                class="btn btn-outline-secondary btn-sm rounded-pill w-100 py-1.5 fw-semibold"
+                                disabled
+                                title="Pengajuan dibuka mulai tanggal {{ $availLabel }}">
+                            <i class="bi bi-lock me-1"></i> Tersedia Mulai {{ $availLabel }}
+                        </button>
+                    @endif
+                </div>
+            </div>
+        @endforeach
+
+        @foreach($reports as $rep)
             <div class="bento-card p-3 mb-3 border">
                 <div class="d-flex justify-content-between align-items-start mb-2">
                     <div>
@@ -401,9 +584,13 @@
                             <i class="bi bi-check2-circle me-1"></i> Disetujui
                         </span>
                     @elseif($rep->status === 'revision_needed')
-                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 rounded-pill" style="font-size: 0.68rem;">
-                            <i class="bi bi-exclamation-triangle-fill me-1"></i> Perlu Revisi
-                        </span>
+                        <button type="button"
+                                class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1 rounded-pill"
+                                style="font-size: 0.68rem; cursor: pointer;"
+                                title="Klik untuk melihat catatan perbaikan dari Admin"
+                                onclick='openRevisionNotesModal(@json($rep))'>
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i> Perlu Diperbaiki <i class="bi bi-chat-left-text ms-1"></i>
+                        </button>
                     @elseif($rep->status === 'reviewing' || $rep->status === 'submitted')
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 rounded-pill" style="font-size: 0.68rem;">
                             <i class="bi bi-send-fill me-1"></i> Diajukan
@@ -484,7 +671,9 @@
                     @endif
                 </div>
             </div>
-        @empty
+        @endforeach
+
+        @if($reports->isEmpty() && ($providedPerjadinSlots ?? collect())->isEmpty())
             <div class="bento-card p-4 text-center border">
                 <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3 shadow-sm" style="width: 56px; height: 56px; background: rgba(0, 91, 172, 0.08); color: #005BAC;">
                     <i class="bi bi-clipboard2-plus fs-2"></i>
@@ -495,7 +684,7 @@
                     <i class="bi bi-plus-circle me-1"></i> Isi Laporan Sekarang
                 </button>
             </div>
-        @endforelse
+        @endif
     </div>
 
     @if($reports->hasPages())
@@ -1081,6 +1270,40 @@
         </div>
     </div>
 </div>
+
+<!-- ==============================================================
+     MODAL CATATAN PERBAIKAN DARI ADMIN (SAAT STATUS PERLU DIPERBAIKI DIKLIK)
+     ============================================================== -->
+<div class="modal fade" id="revisionNotesModal" tabindex="-1" aria-labelledby="revisionNotesModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header bg-danger-subtle border-bottom border-danger-subtle py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white bg-danger d-flex align-items-center justify-content-center" style="width: 34px; height: 34px;">
+                        <i class="bi bi-exclamation-triangle-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="revisionNotesModalLabel">Catatan Admin &mdash; Perlu Diperbaiki</h6>
+                        <div class="small text-muted" id="rev_modal_report_meta">Laporan Perjalanan Dinas</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-2 small fw-semibold text-secondary">Catatan / Alasan Pengembalian dari Administrator:</div>
+                <div class="p-3 rounded-3 border border-danger-subtle bg-light text-dark small" id="rev_modal_admin_notes" style="white-space: pre-line; line-height: 1.55;">
+                    -
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Tutup</button>
+                <button type="button" id="rev_modal_edit_btn" class="btn btn-bps-orange rounded-pill px-3.5 py-1.5" style="font-size: 0.82rem;">
+                    <i class="bi bi-pencil-square me-1"></i> Perbaiki Laporan
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -1372,8 +1595,9 @@
         }
     }
 
-    function onScheduleChange(scheduleId) {
-        const sched = ALL_SCHEDULES.find(s => String(s.id) === String(scheduleId));
+    function onScheduleChange(scheduleId, overrideSlot = null) {
+        const baseSched = ALL_SCHEDULES.find(s => String(s.id) === String(scheduleId));
+        const sched = baseSched ? Object.assign({}, baseSched, overrideSlot || {}) : null;
         const titleInput = document.getElementById('create_activity_title');
         const asgnSelect = document.getElementById('create_assignment_id');
         const originInput = document.getElementById('create_origin_location');
@@ -1461,21 +1685,33 @@
         let skSummaryHtml = '';
         if (sched.sk_number || sched.sk_subject || sched.sk_document_link) {
             const skParts = [];
-            if (sched.sk_number) skParts.push(`SK: <strong>${safeText(sched.sk_number)}</strong>`);
+            if (sched.sk_number) skParts.push(`ST: <strong>${safeText(sched.sk_number)}</strong>`);
             if (sched.sk_date) skParts.push(`(${safeText(sched.sk_date)})`);
             if (sched.sk_subject) skParts.push(`&bull; ${safeText(sched.sk_subject)}`);
             let linkHtml = '';
             if (sched.sk_document_link && /^https?:\/\//i.test(String(sched.sk_document_link).trim())) {
-                linkHtml = ` <a href="${safeText(String(sched.sk_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen SK</a>`;
+                linkHtml = ` <a href="${safeText(String(sched.sk_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen ST</a>`;
             }
             skSummaryHtml = `<div class="mt-1 small"><i class="bi bi-file-earmark-text me-1"></i>${skParts.join(' ')}${linkHtml}</div>`;
         }
+
+        const formatIdr = (num) => Number(num || 0).toLocaleString('id-ID');
+        const costParts = [];
+        if (sched.transport_cost !== null && sched.transport_cost !== undefined) {
+            costParts.push(`Translok: <strong>Rp ${formatIdr(sched.transport_cost)}</strong>`);
+        }
+        if (String(sched.perjadin_unit || '').toUpperCase() === 'OP' && sched.daily_allowance !== null && sched.daily_allowance !== undefined) {
+            costParts.push(`Uang Harian: <strong>Rp ${formatIdr(sched.daily_allowance)}</strong>`);
+        }
+        const costSummaryHtml = costParts.length
+            ? `<div class="mt-1 small"><i class="bi bi-cash-stack me-1"></i>${costParts.join(' &bull; ')}</div>`
+            : '';
 
         // Penguncian Kuota Perjadin
         if (sched.is_locked) {
             if (banner) {
                 banner.className = 'alert alert-danger py-2 px-3 mb-3 d-flex align-items-start gap-2 small fw-semibold';
-                bannerText.innerHTML = `<i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i> <div><span>KUOTA PERJADIN HABIS: Jatah kuota untuk jadwal ini adalah <strong>${sched.used_count}/${sched.perjadin_quota} laporan</strong>. Anda tidak dapat membuat laporan lagi untuk agenda ini.</span>${skSummaryHtml}</div>`;
+                bannerText.innerHTML = `<i class="bi bi-exclamation-octagon-fill text-danger fs-5"></i> <div><span>KUOTA PERJADIN HABIS: Jatah kuota untuk jadwal ini adalah <strong>${sched.used_count}/${sched.perjadin_quota} laporan</strong>. Anda tidak dapat membuat laporan lagi untuk agenda ini.</span>${skSummaryHtml}${costSummaryHtml}</div>`;
             }
             if (submitBtn) {
                 submitBtn.disabled = true;
@@ -1484,7 +1720,7 @@
         } else {
             if (banner) {
                 banner.className = 'alert alert-success py-2 px-3 mb-3 d-flex align-items-start gap-2 small';
-                bannerText.innerHTML = `<i class="bi bi-check-circle-fill text-success fs-5"></i> <div><span>Kuota Perjadin: <strong>${sched.used_count}/${sched.perjadin_quota}</strong> (Sisa <strong>${sched.remaining_quota}</strong> laporan, Satuan: <strong>${sched.perjadin_unit}</strong>). Data jadwal otomatis dilengkapi.</span>${skSummaryHtml}</div>`;
+                bannerText.innerHTML = `<i class="bi bi-check-circle-fill text-success fs-5"></i> <div><span>Kuota Perjadin: <strong>${sched.used_count}/${sched.perjadin_quota}</strong> (Sisa <strong>${sched.remaining_quota}</strong> laporan, Satuan: <strong>${sched.perjadin_unit}</strong>). Data jadwal otomatis dilengkapi.</span>${skSummaryHtml}${costSummaryHtml}</div>`;
             }
             if (submitBtn) {
                 submitBtn.disabled = false;
@@ -1496,6 +1732,32 @@
         if (createRecAlert) {
             const expectedCost = Number(sched.transport_cost || 0) + (String(sched.perjadin_unit || '').toUpperCase() === 'OP' ? Number(sched.daily_allowance || 0) : 0);
             createRecAlert.classList.toggle('d-none', !(expectedCost > 170000));
+        }
+    }
+
+    function openProvidedPerjadinModal(slot) {
+        if (!slot) return;
+
+        const asgnSelect = document.getElementById('create_assignment_id');
+        const schedSelect = document.getElementById('create_schedule_id');
+        if (asgnSelect) {
+            asgnSelect.value = slot.assignment_id ? String(slot.assignment_id) : '';
+            onAssignmentChange(asgnSelect.value);
+        }
+        if (schedSelect) {
+            schedSelect.value = String(slot.schedule_id);
+            onScheduleChange(slot.schedule_id, slot);
+        }
+
+        const actDateInput = document.getElementById('create_activity_date');
+        if (actDateInput && slot.execution_date_iso) {
+            actDateInput.value = slot.execution_date_iso;
+            onActivityDateChange('create');
+        }
+
+        const modalEl = document.getElementById('createReportModal');
+        if (modalEl) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
     }
 
@@ -1697,6 +1959,38 @@
 
         const modal = new bootstrap.Modal(document.getElementById('editReportModal'));
         modal.show();
+    }
+
+    let currentRevisionReport = null;
+    function openRevisionNotesModal(rep) {
+        if (!rep) return;
+        currentRevisionReport = rep;
+
+        const metaEl = document.getElementById('rev_modal_report_meta');
+        const notesEl = document.getElementById('rev_modal_admin_notes');
+        const editBtn = document.getElementById('rev_modal_edit_btn');
+
+        if (metaEl) {
+            const num = rep.report_number || ('LAP-' + rep.id);
+            metaEl.textContent = `${num} • ${rep.activity_title || ''}`;
+        }
+        if (notesEl) {
+            const note = (rep.admin_notes || '').trim();
+            notesEl.textContent = note !== '' ? note : 'Laporan dikembalikan oleh Administrator untuk diperbaiki.';
+        }
+        if (editBtn) {
+            editBtn.onclick = function () {
+                const modalEl = document.getElementById('revisionNotesModal');
+                const modalInst = modalEl ? bootstrap.Modal.getInstance(modalEl) : null;
+                if (modalInst) modalInst.hide();
+                openEditModal(currentRevisionReport);
+            };
+        }
+
+        const revModalEl = document.getElementById('revisionNotesModal');
+        if (revModalEl) {
+            bootstrap.Modal.getOrCreateInstance(revModalEl).show();
+        }
     }
 
     function openDetailModal(rep) {

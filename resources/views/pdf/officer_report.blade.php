@@ -355,12 +355,12 @@
         <tr>
             <td class="label-col">Pangkat/Golongan</td>
             <td class="sep-col">:</td>
-            <td class="val-col">{{ $report->officer_rank ?: '-' }}</td>
+            <td class="val-col">{{ $report->resolved_officer_rank }}</td>
         </tr>
         <tr>
             <td class="label-col">Jabatan</td>
             <td class="sep-col">:</td>
-            <td class="val-col">{{ $report->officer_position ?: 'Mitra BPS Kabupaten Kolaka Utara' }}</td>
+            <td class="val-col">{{ $report->resolved_officer_position }}</td>
         </tr>
     </table>
 
@@ -521,7 +521,7 @@
         <tr>
             <td>Jabatan</td>
             <td class="sep-col">:</td>
-            <td>{{ $report->officer_position ?: 'Mitra BPS Kabupaten Kolaka Utara' }}</td>
+            <td>{{ $report->resolved_officer_position }}</td>
         </tr>
     </table>
 
@@ -649,12 +649,12 @@
             <tr>
                 <td class="label-col">Pangkat/Golongan</td>
                 <td class="sep-col">:</td>
-                <td class="val-col">{{ $report->officer_rank ?: '-' }}</td>
+                <td class="val-col">{{ $report->resolved_officer_rank }}</td>
             </tr>
             <tr>
                 <td class="label-col">Jabatan</td>
                 <td class="sep-col">:</td>
-                <td class="val-col">{{ $report->officer_position ?: 'Mitra BPS Kabupaten Kolaka Utara' }}</td>
+                <td class="val-col">{{ $report->resolved_officer_position }}</td>
             </tr>
             <tr>
                 <td class="label-col">Unit Kerja</td>

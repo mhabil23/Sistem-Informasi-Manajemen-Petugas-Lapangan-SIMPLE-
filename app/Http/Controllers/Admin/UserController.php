@@ -746,6 +746,7 @@ class UserController extends Controller
                 'birth_info' => $row['birth_info'] ?: '',
                 'education' => $row['education'] ?: '',
                 'position' => $row['position'] ?: 'Mitra Pendataan',
+                'rank' => $row['rank'] ?? '',
                 'is_existing' => $isExisting,
                 'existing_id' => $matchedUser?->id,
                 'existing_name' => $matchedUser?->name,
@@ -826,6 +827,8 @@ class UserController extends Controller
                 $birthInfo = $row['birth_info'] ?: null;
                 $education = $row['education'] ?: null;
                 $position = $row['position'] ?: 'Mitra Pendataan';
+                $rawRank = trim((string) ($row['rank'] ?? ''));
+                $rank = ($rawRank !== '' && $rawRank !== '-') ? $rawRank : null;
                 $nik = $row['nik'] ?: null;
 
                 // 1. Check existing user by SOBAT ID, Email, or NIK/NIP
@@ -847,6 +850,7 @@ class UserController extends Controller
                         'birth_info' => $birthInfo ?: $user->birth_info,
                         'education' => $education ?: $user->education,
                         'position' => $position ?: ($user->position ?: 'Mitra Pendataan'),
+                        'rank' => $rank ?? $user->rank,
                         'status' => 'active',
                     ];
 
@@ -911,6 +915,7 @@ class UserController extends Controller
                         'birth_info' => $birthInfo,
                         'education' => $education,
                         'position' => $position,
+                        'rank' => $rank,
                     ]);
 
                     if ($newUser->sobat_id) {
@@ -952,7 +957,8 @@ class UserController extends Controller
             'NIK / NIP',
             'Email',
             'No Telp',
-            'Posisi',
+            'Jabatan',
+            'Pangkat/Golongan',
             'Alamat Kecamatan',
             'Alamat Desa/Kel',
             'Alamat Detail',
@@ -969,6 +975,7 @@ class UserController extends Controller
                 'ahmadfauziliwang@gmail.com',
                 '082188167081',
                 'Mitra Pendataan',
+                '-',
                 'Lasusua',
                 'Lasusua',
                 'Dusun 2 Desa Babussalam',
@@ -983,6 +990,7 @@ class UserController extends Controller
                 'marjaina@gmail.com',
                 '082393703204',
                 'Mitra Pendataan',
+                'Penata Muda / IIIa',
                 'Watunohu',
                 'Watunohu',
                 'Dusun 1 Desa Watunohu',
@@ -994,7 +1002,7 @@ class UserController extends Controller
 
         if ($request->query('format') === 'xlsx') {
             $tmpPath = tempnam(sys_get_temp_dir(), 'tpl_mitra_') . '.xlsx';
-            $colWidths = [16, 26, 22, 28, 16, 20, 20, 20, 28, 15, 28, 22];
+            $colWidths = [16, 26, 22, 28, 16, 22, 22, 20, 20, 28, 15, 28, 22];
             $this->excelParser->createSimpleXlsx($tmpPath, $headersList, $sampleRows, 'Template Pengguna', $colWidths);
 
             return response()->stream(function () use ($tmpPath) {

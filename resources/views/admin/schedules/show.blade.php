@@ -454,12 +454,12 @@
                                     @if($officer->sk_number || $officer->sk_document_link)
                                         <div class="text-muted mt-0.5 text-truncate d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.67rem;">
                                             @if($officer->sk_number)
-                                                <span class="text-truncate" title="SK: {{ $officer->sk_number }}{{ $officer->sk_date ? ' (' . $officer->sk_date->translatedFormat('d M Y') . ')' : '' }}{{ $officer->sk_subject ? ' • ' . $officer->sk_subject : '' }}">
-                                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i>SK: {{ $officer->sk_number }}
+                                                <span class="text-truncate" title="Surat Tugas: {{ $officer->sk_number }}{{ $officer->sk_date ? ' (' . $officer->sk_date->translatedFormat('d M Y') . ')' : '' }}{{ $officer->sk_subject ? ' • ' . $officer->sk_subject : '' }}">
+                                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i>ST: {{ $officer->sk_number }}
                                                 </span>
                                             @endif
                                             @if($officer->sk_document_link && preg_match('/^https?:\/\//i', trim($officer->sk_document_link)))
-                                                <a href="{{ trim($officer->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none fw-semibold" title="Buka Link Dokumen SK">
+                                                <a href="{{ trim($officer->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none fw-semibold" title="Buka Link Dokumen Surat Tugas">
                                                     <i class="bi bi-box-arrow-up-right"></i>
                                                 </a>
                                             @endif
@@ -661,32 +661,14 @@
                 </div>
             </div>
 
-            <!-- Rute Perjalanan Dinas: Lokasi Awal & Lokasi Akhir -->
+            <!-- Lokasi Asal Perjalanan -->
             <div class="mb-3">
                 <label class="small text-muted mb-1.5 fw-semibold" style="font-size: 0.72rem;">
-                    <i class="bi bi-signpost-2 text-primary me-1"></i> RUTE PERJALANAN (LOKASI AWAL &amp; AKHIR):
+                    <i class="bi bi-geo-alt text-primary me-1"></i> LOKASI AWAL / ASAL PERJALANAN:
                 </label>
                 <div class="p-3 bg-light rounded-3 border">
-                    <div class="row g-2 align-items-center">
-                        <div class="col-sm-5">
-                            <div class="small text-muted mb-0.5 fw-semibold" style="font-size: 0.68rem;">
-                                <i class="bi bi-geo-alt text-primary me-1"></i> LOKASI AWAL:
-                            </div>
-                            <div class="fw-bold text-dark small text-truncate" title="{{ $schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara' }}">
-                                {{ $schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara' }}
-                            </div>
-                        </div>
-                        <div class="col-sm-2 text-center text-secondary d-none d-sm-block">
-                            <i class="bi bi-arrow-right fs-5 text-primary"></i>
-                        </div>
-                        <div class="col-sm-5">
-                            <div class="small text-muted mb-0.5 fw-semibold" style="font-size: 0.68rem;">
-                                <i class="bi bi-geo-alt-fill text-danger me-1"></i> LOKASI AKHIR / TUJUAN:
-                            </div>
-                            <div class="fw-bold text-dark small text-truncate" title="{{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas Lapangan') }}">
-                                {{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas Lapangan') }}
-                            </div>
-                        </div>
+                    <div class="fw-bold text-dark small text-truncate" title="{{ $schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara' }}">
+                        {{ $schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara' }}
                     </div>
                 </div>
             </div>
@@ -701,6 +683,39 @@
                     @endif
                 </div>
             </div>
+
+            @php
+                $detailBasisDipa = trim((string) ($schedule->basis_dipa ?: ($schedule->assignment?->basis_dipa ?? '')));
+                $detailBasisSk = trim((string) ($schedule->formattedSkBasisText() ?: ($schedule->assignment?->basis_st ?: ($schedule->assignment?->st_number ?? ''))));
+                $detailSkLink = trim((string) ($schedule->sk_document_link ?? ''));
+                $hasValidSkLink = $detailSkLink !== '' && preg_match('/^https?:\/\//i', $detailSkLink);
+            @endphp
+            @if($detailBasisDipa !== '' || $detailBasisSk !== '' || $schedule->sk_subject || $hasValidSkLink)
+                <div class="mt-3 p-3 bg-white rounded-3 border small">
+                    <div class="fw-semibold text-dark mb-1.5 d-flex align-items-center gap-1.5">
+                        <i class="bi bi-card-checklist text-primary"></i>
+                        <span>Dasar Pelaksanaan Kegiatan:</span>
+                    </div>
+                    <div class="text-muted mb-1">
+                        DIPA: <strong class="text-dark">{{ $detailBasisDipa !== '' ? $detailBasisDipa : '-' }}</strong>
+                    </div>
+                    <div class="text-muted {{ ($schedule->sk_subject || $hasValidSkLink) ? 'mb-1' : 'mb-0' }}">
+                        Surat Keputusan: <strong class="text-dark">{{ $detailBasisSk !== '' ? $detailBasisSk : '-' }}</strong>
+                    </div>
+                    @if($schedule->sk_subject)
+                        <div class="text-muted {{ $hasValidSkLink ? 'mb-1' : 'mb-0' }}">
+                            Perihal: <strong class="text-dark">{{ $schedule->sk_subject }}</strong>
+                        </div>
+                    @endif
+                    @if($hasValidSkLink)
+                        <div>
+                            <a href="{{ $detailSkLink }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none">
+                                <i class="bi bi-box-arrow-up-right me-1"></i> Buka Link Surat Keputusan
+                            </a>
+                        </div>
+                    @endif
+                </div>
+            @endif
         </div>
     </div>
 
@@ -743,36 +758,6 @@
                     </div>
                 @endif
             </div>
-
-            @if($schedule->basis_dipa || $schedule->sk_number || $schedule->sk_subject || $schedule->sk_document_link || ($schedule->assignment && ($schedule->assignment->basis_dipa || $schedule->assignment->st_number || $schedule->assignment->basis_st)))
-                <div class="p-3 bg-white rounded-3 border small">
-                    <div class="fw-semibold text-dark mb-1">
-                        <i class="bi bi-journal-check text-primary me-1"></i> Dasar Pelaksanaan Kegiatan:
-                    </div>
-                    <div class="text-muted mb-0.5">DIPA: <strong>{{ $schedule->basis_dipa ?: ($schedule->assignment?->basis_dipa ?? '-') }}</strong></div>
-                    @if($schedule->sk_number || $schedule->sk_date || $schedule->sk_subject || $schedule->sk_document_link)
-                        <div class="text-muted mb-0.5">
-                            Surat Keputusan:
-                            <strong>
-                                {{ $schedule->sk_number ?: '-' }}
-                                @if($schedule->sk_date) ({{ $schedule->sk_date->translatedFormat('d M Y') }}) @endif
-                            </strong>
-                        </div>
-                        @if($schedule->sk_subject)
-                            <div class="text-muted mb-0.5">Perihal: <strong>{{ $schedule->sk_subject }}</strong></div>
-                        @endif
-                        @if($schedule->sk_document_link && preg_match('/^https?:\/\//i', trim($schedule->sk_document_link)))
-                            <div>
-                                <a href="{{ trim($schedule->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-primary text-decoration-none">
-                                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka Link Surat Keputusan
-                                </a>
-                            </div>
-                        @endif
-                    @elseif($schedule->assignment)
-                        <div class="text-muted">Surat Keputusan: <strong>{{ $schedule->assignment->basis_st ?: ($schedule->assignment->st_number ?? '-') }}</strong></div>
-                    @endif
-                </div>
-            @endif
         </div>
     </div>
 </div>
@@ -845,6 +830,7 @@
                             <label class="form-label small fw-semibold text-secondary mb-1">SATUAN SAMPEL <span class="text-danger">*</span></label>
                             <select name="sample_unit" id="officer_sample_unit" class="form-select" required>
                                 <option value="Rumah Tangga">Rumah Tangga</option>
+                                <option value="Usaha">Usaha</option>
                                 <option value="Keluarga">Keluarga</option>
                                 <option value="Sensus">Sensus</option>
                                 <option value="Blok Sensus">Blok Sensus</option>
@@ -892,38 +878,38 @@
                             <div class="row g-3 mb-2">
                                 <div class="col-md-7">
                                     <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_number">
-                                        Nomor SK <span class="text-danger officer-sk-required-mark">*</span>
+                                        Nomor Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
                                     </label>
                                     <input type="text" name="sk_number" id="officer_sk_number" class="form-control" maxlength="150" placeholder="Contoh: B-1812/74080/HM.300/2026" required>
                                 </div>
                                 <div class="col-md-5">
                                     <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_date">
-                                        Tanggal SK <span class="text-danger officer-sk-required-mark">*</span>
+                                        Tanggal Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
                                     </label>
                                     <input type="date" name="sk_date" id="officer_sk_date" class="form-control" required>
                                 </div>
                             </div>
                             <div class="mb-2">
                                 <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_subject">
-                                    Perihal <span class="text-danger officer-sk-required-mark">*</span>
+                                    Perihal Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
                                 </label>
-                                <textarea name="sk_subject" id="officer_sk_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal SK perjalanan dinas..." required></textarea>
+                                <textarea name="sk_subject" id="officer_sk_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal Surat Tugas perjalanan dinas..." required></textarea>
                             </div>
                             <div class="mb-0">
                                 <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_document_link">
-                                    Informasi Link Dokumen SK
+                                    Informasi Link Dokumen Surat Tugas
                                 </label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-white text-primary">
                                         <i class="bi bi-link-45deg"></i>
                                     </span>
                                     <input type="text" name="sk_document_link" id="officer_sk_document_link" class="form-control" maxlength="500" placeholder="https://drive.google.com/..." oninput="syncOfficerSkLinkPreview()">
-                                    <a id="officer_sk_link_preview" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary d-none" title="Buka Dokumen SK">
+                                    <a id="officer_sk_link_preview" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary d-none" title="Buka Dokumen Surat Tugas">
                                         <i class="bi bi-box-arrow-up-right"></i>
                                     </a>
                                 </div>
                                 <div class="form-text small" style="font-size: 0.72rem;">
-                                    Tautan dokumen SK resmi (mis. Google Drive) untuk informasi admin &amp; petugas.
+                                    Tautan dokumen Surat Tugas resmi (mis. Google Drive) untuk informasi admin &amp; petugas.
                                 </div>
                             </div>
                         </div>
@@ -1019,6 +1005,7 @@
                                     $pplTotal = $groupCounts['ppl'] ?? 0;
                                     $pmlTotal = $groupCounts['pml'] ?? 0;
                                     $pengawasTotal = $groupCounts['pengawas'] ?? 0;
+                                    $unassignedRoles = $groupCounts['unassigned_roles'] ?? 0;
                                     $pplPmlTotal = $pplTotal + $pmlTotal;
                                     $allTotal = $groupCounts['total'] ?? 0;
 
@@ -1102,6 +1089,12 @@
                                         </option>
                                     @endforeach
                                 </select>
+                                @if($unassignedRoles > 0)
+                                    <div class="alert alert-warning p-2 small mb-2 d-flex align-items-center gap-1.5" style="font-size: 0.75rem;">
+                                        <i class="bi bi-exclamation-triangle-fill text-warning flex-shrink-0"></i>
+                                        <span>Terdapat <strong>{{ $unassignedRoles }} petugas</strong> yang belum didelegasikan role di menu Survei &amp; Sensus.</span>
+                                    </div>
+                                @endif
                                 @if($allGroupsDisabled)
                                     <div class="alert alert-success p-2 small mb-2 d-flex align-items-center gap-1.5" style="font-size: 0.75rem;">
                                         <i class="bi bi-check-circle-fill text-success"></i>
@@ -1113,7 +1106,7 @@
                                     @if(!empty($groupCounts['from_master']))
                                         <span>Kegiatan belum memiliki penugasan tim khusus; otomatis menarik seluruh <strong>{{ $groupCounts['ppl'] ?? 0 }} PPL</strong> &amp; <strong>{{ $groupCounts['pml'] ?? 0 }} PML</strong> aktif BPS dan mendaftarkannya ke kegiatan ini.</span>
                                     @else
-                                        <span>Menarik petugas terdaftar pada kegiatan: <strong>{{ $schedule->assignment->title }}</strong> (Tersedia: {{ $groupCounts['ppl'] ?? 0 }} PPL, {{ $groupCounts['pml'] ?? 0 }} PML, {{ $groupCounts['pengawas'] ?? 0 }} Pengawas Kab.).</span>
+                                        <span>Menarik petugas terdaftar pada kegiatan: <strong>{{ $schedule->assignment->title }}</strong> (Tersedia: {{ $groupCounts['ppl'] ?? 0 }} PPL, {{ $groupCounts['pml'] ?? 0 }} PML, {{ $groupCounts['pengawas'] ?? 0 }} Pengawas Kab.{{ $unassignedRoles > 0 ? ", {$unassignedRoles} Belum Ada Role" : '' }}).</span>
                                     @endif
                                 </div>
                             @else
@@ -1243,6 +1236,7 @@
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN SAMPEL</label>
                                 <select name="sample_unit" class="form-select form-select-sm">
                                     <option value="Rumah Tangga" {{ ($schedule->sample_unit ?? 'Rumah Tangga') === 'Rumah Tangga' ? 'selected' : '' }}>Rumah Tangga</option>
+                                    <option value="Usaha" {{ ($schedule->sample_unit ?? '') === 'Usaha' ? 'selected' : '' }}>Usaha</option>
                                     <option value="Keluarga" {{ ($schedule->sample_unit ?? '') === 'Keluarga' ? 'selected' : '' }}>Keluarga</option>
                                     <option value="Sensus" {{ ($schedule->sample_unit ?? '') === 'Sensus' ? 'selected' : '' }}>Sensus</option>
                                     <option value="Blok Sensus" {{ ($schedule->sample_unit ?? '') === 'Blok Sensus' ? 'selected' : '' }}>Blok Sensus</option>
@@ -1332,8 +1326,8 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">STATUS JADWAL <span class="text-danger">*</span></label>
-                            <select name="status" class="form-select" required>
+                            <label class="form-label small fw-semibold text-secondary" for="show_edit_status">STATUS JADWAL <span class="text-danger">*</span></label>
+                            <select id="show_edit_status" name="status" class="form-select" required>
                                 <option value="scheduled" {{ $schedule->status === 'scheduled' ? 'selected' : '' }}>Terjadwal</option>
                                 <option value="in_progress" {{ $schedule->status === 'in_progress' ? 'selected' : '' }}>Sedang Berlangsung</option>
                                 <option value="completed" {{ $schedule->status === 'completed' ? 'selected' : '' }}>Selesai</option>
@@ -1349,7 +1343,7 @@
                             @php
                                 $currentOrigin = trim((string) ($schedule->origin_location ?? ''));
                                 $lowerOrigin = strtolower($currentOrigin);
-                                if (str_contains($lowerOrigin, 'wilayah tugas')) {
+                                if (str_contains($lowerOrigin, 'wilayah asal') || str_contains($lowerOrigin, 'wilayah tugas')) {
                                     $selectedOrigin = \App\Models\Schedule::ORIGIN_WILAYAH_TUGAS;
                                 } elseif ($currentOrigin === '' || in_array($lowerOrigin, ['kantor bps kolaka utara', 'kantor bps kabupaten kolaka utara'], true)) {
                                     $selectedOrigin = \App\Models\Schedule::ORIGIN_KANTOR_BPS;
@@ -1371,22 +1365,22 @@
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN (OPSIONAL)</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-danger"></i></span>
-                                <input type="text" name="destination_location" class="form-control" value="{{ $schedule->destination_location ?: ($schedule->location ?: '') }}" placeholder="Contoh: Kecamatan Lasusua / Desa..." required>
+                                <input type="text" name="destination_location" class="form-control" value="{{ $schedule->resolvedDestinationSummary('') }}" placeholder="Kosongkan untuk mengambil Wilayah Tugas pada menu Survei & Sensus">
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU MULAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="start_time" class="form-control" value="{{ $schedule->start_time->format('Y-m-d\TH:i') }}" required>
+                            <label class="form-label small fw-semibold text-secondary" for="show_edit_start">WAKTU MULAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="show_edit_start" name="start_time" class="form-control" value="{{ $schedule->start_time->format('Y-m-d\TH:i') }}" onchange="syncShowScheduleStatusFromDates()" oninput="syncShowScheduleStatusFromDates()" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU SELESAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="end_time" class="form-control" value="{{ $schedule->end_time->format('Y-m-d\TH:i') }}" required>
+                            <label class="form-label small fw-semibold text-secondary" for="show_edit_end">WAKTU SELESAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="show_edit_end" name="end_time" class="form-control" value="{{ $schedule->end_time->format('Y-m-d\TH:i') }}" onchange="syncShowScheduleStatusFromDates()" oninput="syncShowScheduleStatusFromDates()" required>
                         </div>
                     </div>
 
@@ -1407,6 +1401,7 @@
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN SAMPEL</label>
                                 <select name="sample_unit" class="form-select form-select-sm">
                                     <option value="Rumah Tangga" {{ ($schedule->sample_unit ?? 'Rumah Tangga') === 'Rumah Tangga' ? 'selected' : '' }}>Rumah Tangga</option>
+                                    <option value="Usaha" {{ ($schedule->sample_unit ?? '') === 'Usaha' ? 'selected' : '' }}>Usaha</option>
                                     <option value="Keluarga" {{ ($schedule->sample_unit ?? '') === 'Keluarga' ? 'selected' : '' }}>Keluarga</option>
                                     <option value="Sensus" {{ ($schedule->sample_unit ?? '') === 'Sensus' ? 'selected' : '' }}>Sensus</option>
                                     <option value="Blok Sensus" {{ ($schedule->sample_unit ?? '') === 'Blok Sensus' ? 'selected' : '' }}>Blok Sensus</option>
@@ -1450,6 +1445,19 @@
                             </div>
                         </div>
                     </div>
+
+                    @include('admin.partials._basis_fields', [
+                        'prefix' => 'detail_edit_sched',
+                        'defaults' => [
+                            'basis_dipa' => $schedule->basis_dipa ?: ($schedule->assignment?->basis_dipa ?: \App\Models\OfficerReport::getMasterBasisSettings()['basis_dipa']),
+                            'sk_number' => $schedule->sk_number,
+                            'sk_date' => $schedule->sk_date?->format('Y-m-d'),
+                            'sk_subject' => $schedule->sk_subject,
+                            'sk_document_link' => $schedule->sk_document_link,
+                        ],
+                        'required' => false,
+                        'mode' => 'sk',
+                    ])
 
                     <div class="mb-0">
                         <label class="form-label small fw-semibold text-secondary">CATATAN / PERLENGKAPAN</label>
@@ -1499,7 +1507,11 @@
                     <div class="alert alert-info py-2.5 px-3 mb-3 rounded-3 small d-flex align-items-start gap-2">
                         <i class="bi bi-info-circle-fill text-primary fs-6 mt-0.5 flex-shrink-0"></i>
                         <div>
-                            Gunakan berkas hasil <strong>Download Excel</strong> lalu edit kolom yang ingin diubah (Role, Tgl Pelaksanaan Lapangan, Jumlah Sampel, Satuan Sampel, Jumlah Perjadin <code>0/1</code>, Satuan <code>OK/OP</code>, Biaya Translok, Uang Harian, Lokasi Tujuan, serta Dasar SK). Saat Anda mengunggah file, seluruh data <strong>Daftar Petugas &amp; Alokasi Jatah Lapangan</strong> pada jadwal ini akan diperbarui mengikuti isi berkas Excel tersebut.
+                            Gunakan berkas hasil <strong>Download Excel</strong> lalu edit kolom yang ingin diubah. Saat diunggah, sistem otomatis mengubah kode angka menjadi nama satuan lengkap:
+                            <div class="mt-1.5 d-flex flex-column gap-1" style="font-size: 0.74rem;">
+                                <div><strong>Satuan Sampel:</strong> <code>1</code> = Rumah Tangga, <code>2</code> = Usaha, <code>3</code> = Keluarga, <code>4</code> = Sensus, <code>5</code> = Blok Sensus, <code>6</code> = SLS, <code>7</code> = Responden</div>
+                                <div><strong>Satuan Perjadin:</strong> <code>1</code> = OK (&le;8 jam), <code>2</code> = OP (&gt;8 jam)</div>
+                            </div>
                         </div>
                     </div>
 
@@ -1534,7 +1546,7 @@
                                         <th class="text-center">Sampel</th>
                                         <th class="text-center">Perjadin &amp; Biaya</th>
                                         <th>Lokasi Tujuan</th>
-                                        <th>Dasar SK</th>
+                                        <th>Dasar Surat Tugas</th>
                                         <th class="text-center">Validasi</th>
                                     </tr>
                                 </thead>
@@ -1922,6 +1934,26 @@
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
         }
     });
+
+    function syncShowScheduleStatusFromDates() {
+        const startEl = document.getElementById('show_edit_start');
+        const endEl = document.getElementById('show_edit_end');
+        const statusEl = document.getElementById('show_edit_status');
+        if (!startEl || !statusEl || !startEl.value || statusEl.value === 'cancelled') return;
+
+        const now = new Date();
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const startDate = startEl.value.substring(0, 10);
+        const endDate = (endEl && endEl.value) ? endEl.value.substring(0, 10) : startDate;
+
+        if (todayStr < startDate) {
+            statusEl.value = 'scheduled';
+        } else if (todayStr <= endDate) {
+            statusEl.value = 'in_progress';
+        } else {
+            statusEl.value = 'completed';
+        }
+    }
 </script>
 @include('admin.schedules._perjadin_cost_js')
 @endpush

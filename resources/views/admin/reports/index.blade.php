@@ -295,6 +295,7 @@
                 <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Revisi</option>
                 <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui</option>
                 <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
+                <option value="unsubmitted" {{ request('status') == 'unsubmitted' ? 'selected' : '' }}>Belum Diajukan</option>
             </select>
         </div>
 
@@ -343,7 +344,13 @@
             <h6 class="fw-bold text-dark mb-0" style="font-size: 0.92rem;">
                 Daftar Laporan Kegiatan Lapangan
             </h6>
-            <span class="text-muted" style="font-size: 0.7rem;">Total {{ $reports->total() }} laporan terdaftar dalam sistem</span>
+            <span class="text-muted" style="font-size: 0.7rem;">
+                @if(isset($pendingPerjadinSlots) && $pendingPerjadinSlots->isNotEmpty())
+                    Total {{ $reports->total() }} laporan masuk &bull; <strong class="text-warning-emphasis">{{ $pendingPerjadinSlots->count() }} kuota perjadin belum diajukan</strong>
+                @else
+                    Total {{ $reports->total() }} laporan terdaftar dalam sistem
+                @endif
+            </span>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
             @if($submittedCount > 0 || ($draftCount ?? 0) > 0)
@@ -357,7 +364,21 @@
             <span class="badge bg-light text-secondary border px-2.5 py-1.5 rounded-pill" style="font-size: 0.7rem;">
                 Halaman {{ $reports->currentPage() }} dari {{ max(1, $reports->lastPage()) }}
             </span>
+            <a href="{{ route('admin.reports.export-excel', request()->query()) }}"
+               class="btn btn-success rounded-pill shadow-sm py-1.5 px-3 fw-semibold d-inline-flex align-items-center gap-1"
+               style="font-size: 0.8rem;"
+               title="Unduh Data Laporan dalam Format Excel (.xlsx)">
+                <i class="bi bi-file-earmark-excel-fill"></i> Download Excel
+            </a>
             @if(auth()->user()->isAdmin())
+                <button type="button"
+                        class="btn btn-outline-success rounded-pill shadow-sm py-1.5 px-3 fw-semibold d-inline-flex align-items-center gap-1 bg-white"
+                        style="font-size: 0.8rem;"
+                        data-bs-toggle="modal"
+                        data-bs-target="#uploadReportsExcelModal"
+                        title="Unggah Excel untuk Memperbarui Laporan Terdaftar">
+                    <i class="bi bi-upload"></i> Upload Excel
+                </button>
                 <button type="button" class="btn-bps-orange shadow-sm py-1.5 px-3" style="font-size: 0.8rem;" data-bs-toggle="modal" data-bs-target="#basisSettingsModal">
                     <i class="bi bi-sliders me-1"></i> Atur B. Dasar Pelaksanaan
                 </button>
@@ -410,7 +431,7 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse($reports as $rep)
+                @foreach($reports as $rep)
                     <tr>
                         @if(auth()->user()->canAccessMonitoring())
                             <td class="text-center" data-label="Pilih">
@@ -564,7 +585,112 @@
                             </div>
                         </td>
                     </tr>
-                @empty
+                @endforeach
+
+                @foreach(($pendingPerjadinSlots ?? collect()) as $pendingSlot)
+                    @php
+                        $pUser = $pendingSlot['user'];
+                        $pSched = $pendingSlot['schedule'];
+                        $pAsgn = $pendingSlot['assignment'];
+                        $pDate = $pendingSlot['activity_date'];
+                        $pUnit = $pendingSlot['perjadin_unit'] ?? 'OK';
+                        $pTranslok = $pendingSlot['transport_cost'];
+                        $pDaily = $pendingSlot['daily_allowance'];
+                    @endphp
+                    <tr class="bg-warning-subtle bg-opacity-10">
+                        @if(auth()->user()->canAccessMonitoring())
+                            <td class="text-center text-muted" data-label="Pilih">
+                                <span class="text-muted" title="Laporan belum dibuat petugas">-</span>
+                            </td>
+                        @endif
+                        <td>
+                            <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 fw-semibold" style="font-size: 0.68rem;">
+                                Belum Ada Nomor
+                            </span>
+                            @if(($pendingSlot['total_user_quota'] ?? 1) > 1)
+                                <div class="mt-0.5">
+                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-1.5 py-0" style="font-size: 0.62rem;">
+                                        Perjadin #{{ $pendingSlot['slot_number'] }}
+                                    </span>
+                                </div>
+                            @endif
+                        </td>
+                        <td>
+                            <div class="fw-bold text-dark text-truncate mb-0.5" style="font-size: 0.82rem;" title="{{ $pUser ? $pUser->name : '-' }}">
+                                {{ $pUser ? $pUser->name : '-' }}
+                            </div>
+                            <div class="d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.68rem;">
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-1.5 py-0">
+                                    {{ $pendingSlot['activity_role'] ?? 'PPL' }}
+                                </span>
+                                <span class="text-muted text-truncate">
+                                    {{ ($pendingSlot['member_type'] ?? 'mitra') === 'organik' ? 'Organik' : 'Mitra' }}
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-bold text-primary text-truncate mb-0.5" style="font-size: 0.8rem;" title="{{ $pSched->title }}">
+                                {{ $pSched->title }}
+                            </div>
+                            <div class="small text-muted text-truncate d-flex align-items-center gap-1" style="font-size: 0.7rem;">
+                                <i class="bi bi-calendar-event text-secondary flex-shrink-0"></i>
+                                <span>{{ $pDate ? \Carbon\Carbon::parse($pDate)->format('d/m/Y') : '-' }}</span>
+                                @if($pAsgn)
+                                    &bull; <span class="text-secondary text-truncate">{{ $pAsgn->title }}</span>
+                                @endif
+                            </div>
+                            @if(!empty($pendingSlot['destination_location']))
+                                <div class="small text-danger text-truncate mt-0.5" style="font-size: 0.68rem;">
+                                    <i class="bi bi-geo-alt-fill me-0.5"></i> {{ $pendingSlot['destination_location'] }}
+                                </div>
+                            @endif
+                        </td>
+                        <td>
+                            <div class="d-flex align-items-center gap-1 flex-wrap mb-0.5">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0" style="font-size: 0.68rem;">
+                                    Kuota: 1 {{ $pUnit }}
+                                </span>
+                                @if($pTranslok !== null)
+                                    <span class="text-muted" style="font-size: 0.68rem;">
+                                        Translok Rp {{ number_format($pTranslok, 0, ',', '.') }}
+                                    </span>
+                                @endif
+                                @if($pUnit === 'OP' && $pDaily !== null)
+                                    <span class="text-muted" style="font-size: 0.68rem;">
+                                        &bull; Harian Rp {{ number_format($pDaily, 0, ',', '.') }}
+                                    </span>
+                                @endif
+                            </div>
+                            @if(!empty($pendingSlot['sk_number']))
+                                <div class="text-muted text-truncate" style="font-size: 0.68rem;" title="ST: {{ $pendingSlot['sk_number'] }}">
+                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $pendingSlot['sk_number'] }}
+                                </div>
+                            @else
+                                <div class="small text-muted fst-italic text-truncate" style="font-size: 0.7rem;">
+                                    Petugas belum mengajukan laporan perjadin.
+                                </div>
+                            @endif
+                        </td>
+                        <td class="text-center">
+                            <span class="text-muted small">-</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-2 py-0.5" style="font-size: 0.68rem;">
+                                <i class="bi bi-hourglass-split me-0.5"></i> Belum Diajukan
+                            </span>
+                        </td>
+                        <td class="text-end pe-2">
+                            <a href="{{ route('admin.schedules.show', $pSched) }}"
+                               class="btn btn-outline-primary btn-sm rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1"
+                               style="font-size: 0.7rem;"
+                               title="Lihat Rincian Kuota Perjadin di Jadwal Kegiatan">
+                                <i class="bi bi-calendar2-week"></i> Lihat Jadwal
+                            </a>
+                        </td>
+                    </tr>
+                @endforeach
+
+                @if($reports->isEmpty() && (!isset($pendingPerjadinSlots) || $pendingPerjadinSlots->isEmpty()))
                     <tr>
                         <td colspan="{{ auth()->user()->canAccessMonitoring() ? 8 : 7 }}" class="text-center py-5 text-muted">
                             <div class="d-inline-flex p-3 rounded-circle bg-light text-secondary mb-2">
@@ -574,7 +700,7 @@
                             <div class="small text-muted">Laporan dari petugas lapangan akan otomatis tampil di sini untuk diverifikasi.</div>
                         </td>
                     </tr>
-                @endforelse
+                @endif
             </tbody>
         </table>
     </div>
@@ -976,11 +1102,104 @@
                 <div class="modal-footer bg-light border-top d-flex flex-wrap justify-content-between gap-2">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
                     <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" name="after_action" value="revision_needed" class="btn btn-warning text-dark fw-semibold">
+                            <i class="bi bi-arrow-return-left me-1"></i> Kembalikan ke Petugas
+                        </button>
                         <button type="submit" name="after_action" value="save" class="btn btn-bps-orange">
                             <i class="bi bi-floppy me-1"></i> Simpan Perubahan
                         </button>
                         <button type="submit" name="after_action" value="approve" class="btn btn-success fw-semibold">
                             <i class="bi bi-check2-all me-1"></i> Simpan &amp; ACC Laporan
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ==============================================================
+     MODAL UPLOAD EXCEL PERBARUI LAPORAN PERJADIN
+     ============================================================== -->
+<div class="modal fade" id="uploadReportsExcelModal" tabindex="-1" aria-labelledby="uploadReportsExcelModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
+            <div class="modal-header border-bottom py-3 px-4 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-success" style="width: 34px; height: 34px;">
+                        <i class="bi bi-file-earmark-arrow-up-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="uploadReportsExcelModalLabel">
+                            Upload Excel untuk Memperbarui Laporan Perjadin
+                        </h6>
+                        <span class="text-muted" style="font-size: 0.72rem;">
+                            Hanya memperbarui laporan yang sudah terdaftar berdasarkan <strong>Nomor Laporan</strong> (download Excel terlebih dahulu untuk format yang presisi)
+                        </span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="importReportsExcelForm" action="{{ route('admin.reports.import-excel') }}" method="POST" enctype="multipart/form-data">
+                @csrf
+                <div class="modal-body p-4">
+                    <div class="alert alert-info border-info-subtle small d-flex align-items-start gap-2 mb-3">
+                        <i class="bi bi-info-circle-fill text-info fs-5 flex-shrink-0 mt-0.5"></i>
+                        <div>
+                            <div class="fw-bold mb-0.5">Panduan Upload Pembaruan Laporan:</div>
+                            <ul class="mb-0 ps-3">
+                                <li>Klik tombol <strong>Download Excel</strong> terlebih dahulu untuk mengunduh daftar laporan yang sudah ada.</li>
+                                <li>Jangan mengubah kolom <strong>Nomor Laporan</strong> karena sistem mencocokkan baris dengan laporan di database menggunakan nomor tersebut.</li>
+                                <li>Anda dapat memperbarui Nama, NIP/NIK, Pangkat/Golongan, Jabatan, Tanggal Pelaksanaan, Lokasi Asal/Tujuan, Nomor/Tanggal Surat Tugas, DIPA, Uraian, Kendala, Solusi, Rekomendasi, Status (`Diajukan`, `Dalam Pemeriksaan`, `Perlu Revisi`, `Disetujui`, `Draft`), dan Catatan Admin.</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="p-3 bg-light rounded-3 border mb-3">
+                        <label class="form-label small fw-bold text-dark mb-2" for="reportsExcelFileInput">
+                            1. Pilih Berkas Excel (.xlsx / .csv) <span class="text-danger">*</span>
+                        </label>
+                        <div class="input-group">
+                            <input type="file" name="excel_file" id="reportsExcelFileInput" class="form-control" accept=".xlsx,.xls,.csv,.txt" required>
+                            <button type="button" id="btnPreviewReportsExcel" class="btn btn-primary px-3" onclick="previewReportsExcel()">
+                                <i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau
+                            </button>
+                        </div>
+                        <div id="reportsExcelStatusAlert" class="mt-2.5 alert d-none mb-0 p-2.5 small" role="alert"></div>
+                    </div>
+
+                    <div id="reportsPreviewContainer" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-success rounded-pill px-2.5 py-1" id="reportsPreviewCountBadge">0 Baris Terbaca</span>
+                                <span class="small text-muted">Periksa pratinjau pembaruan sebelum disimpan ke database</span>
+                            </div>
+                        </div>
+                        <div class="table-responsive rounded-3 border" style="max-height: 320px; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.76rem;">
+                                <thead class="table-light sticky-top">
+                                    <tr>
+                                        <th class="text-center">No.</th>
+                                        <th>Nomor Laporan</th>
+                                        <th>Pelaksana</th>
+                                        <th>Agenda &amp; Tanggal</th>
+                                        <th>Nomor ST &amp; Lokasi</th>
+                                        <th>Uraian</th>
+                                        <th class="text-center">Status Baru</th>
+                                        <th class="text-center">Validasi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="reportsPreviewTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">
+                    <span class="small text-muted">Baris yang tidak cocok Nomor Laporannya akan membatalkan import demi keamanan data.</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
+                        <button type="submit" id="btnSubmitImportReports" class="btn btn-success rounded-pill px-3.5 py-1.5 fw-semibold" style="font-size: 0.82rem;">
+                            <i class="bi bi-check2-circle me-1"></i> Simpan &amp; Perbarui Laporan
                         </button>
                     </div>
                 </div>
@@ -1452,6 +1671,119 @@
             @endif
         });
     @endif
+
+    function escapeReportExcelHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function previewReportsExcel() {
+        const fileInp = document.getElementById('reportsExcelFileInput');
+        const btn = document.getElementById('btnPreviewReportsExcel');
+        const alertBox = document.getElementById('reportsExcelStatusAlert');
+        const previewContainer = document.getElementById('reportsPreviewContainer');
+        const tbody = document.getElementById('reportsPreviewTableBody');
+        const countBadge = document.getElementById('reportsPreviewCountBadge');
+
+        if (!fileInp || !fileInp.files || !fileInp.files.length) {
+            alertBox.className = 'mt-2.5 alert alert-warning p-2.5 small mb-0';
+            alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> Pilih berkas Excel (.xlsx / .csv) terlebih dahulu.';
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('excel_file', fileInp.files[0]);
+
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Membaca...';
+        alertBox.className = 'mt-2.5 alert d-none mb-0 p-2.5 small';
+        previewContainer.classList.add('d-none');
+
+        fetch("{{ route('admin.reports.preview-excel') }}", {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                'Accept': 'application/json',
+            },
+            body: formData,
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.message || 'Gagal membaca berkas Excel.');
+            }
+            return data;
+        })
+        .then(data => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau';
+            tbody.innerHTML = '';
+
+            const rows = data.rows || [];
+            rows.forEach(item => {
+                const tr = document.createElement('tr');
+                if (!item.is_matched || item.missing_receipt) {
+                    tr.className = 'table-danger';
+                }
+
+                let validBadge = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">Siap Update</span>';
+                if (!item.is_matched) {
+                    validBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">Nomor Tidak Ditemukan</span>';
+                } else if (item.missing_receipt) {
+                    validBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">Wajib Nota (&gt;170rb)</span>';
+                }
+
+                const locSt = [item.st_number, item.activity_location || item.origin_location].filter(Boolean).join(' • ') || '-';
+
+                tr.innerHTML = `
+                    <td class="text-center fw-semibold">${item.no}</td>
+                    <td class="font-monospace fw-bold">${escapeReportExcelHtml(item.report_number)}</td>
+                    <td>
+                        <div class="fw-semibold text-dark">${escapeReportExcelHtml(item.officer_name)}</div>
+                        <div class="text-muted" style="font-size: 0.68rem;">${escapeReportExcelHtml(item.officer_position || '-')}</div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-primary">${escapeReportExcelHtml(item.activity_title)}</div>
+                        <div class="text-muted" style="font-size: 0.68rem;">${escapeReportExcelHtml(item.activity_date || '-')}</div>
+                    </td>
+                    <td>${escapeReportExcelHtml(locSt)}</td>
+                    <td style="max-width: 180px;"><div class="text-truncate" title="${escapeReportExcelHtml(item.work_description)}">${escapeReportExcelHtml(item.work_description)}</div></td>
+                    <td class="text-center"><span class="badge bg-light text-dark border rounded-pill">${escapeReportExcelHtml(item.status_label)}</span></td>
+                    <td class="text-center">${validBadge}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            countBadge.textContent = `${rows.length} Baris Terbaca`;
+            previewContainer.classList.remove('d-none');
+
+            if (data.unmatched_count > 0 || data.missing_receipt_count > 0) {
+                alertBox.className = 'mt-2.5 alert alert-warning p-2.5 small mb-0';
+                alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${escapeReportExcelHtml(data.message)}`;
+            } else {
+                alertBox.className = 'mt-2.5 alert alert-success p-2.5 small mb-0';
+                alertBox.innerHTML = `<i class="bi bi-check-circle-fill text-success me-1"></i> ${escapeReportExcelHtml(data.message)}`;
+            }
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-eye-fill me-1"></i> Baca &amp; Pratinjau';
+            alertBox.className = 'mt-2.5 alert alert-danger p-2.5 small mb-0';
+            alertBox.innerHTML = `<i class="bi bi-x-circle-fill text-danger me-1"></i> ${escapeReportExcelHtml(err.message)}`;
+        });
+    }
+
+    document.getElementById('importReportsExcelForm')?.addEventListener('submit', function() {
+        const btn = document.getElementById('btnSubmitImportReports');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
+        }
+    });
 </script>
 @include('reports._shared_js')
 @endpush

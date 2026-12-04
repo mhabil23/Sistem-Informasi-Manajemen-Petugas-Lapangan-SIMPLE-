@@ -363,12 +363,15 @@
                             @endif
                         </td>
                         <td>
-                            <div class="small fw-semibold text-dark text-truncate d-flex align-items-center gap-1" style="font-size: 0.76rem;" title="{{ $item->origin_location ?: 'BPS Kolut' }} → {{ $item->destination_location ?: $item->location }}">
+                            @php
+                                $rowDestLoc = $item->resolvedDestinationSummary();
+                            @endphp
+                            <div class="small fw-semibold text-dark text-truncate d-flex align-items-center gap-1" style="font-size: 0.76rem;" title="{{ $item->origin_location ?: 'BPS Kolut' }} → {{ $rowDestLoc }}">
                                 <i class="bi bi-geo-alt-fill text-danger flex-shrink-0"></i>
-                                @if($item->origin_location && $item->destination_location)
-                                    <span class="text-truncate">{{ $item->origin_location }} &rarr; {{ $item->destination_location }}</span>
+                                @if($item->origin_location && $rowDestLoc)
+                                    <span class="text-truncate">{{ $item->origin_location }} &rarr; {{ $rowDestLoc }}</span>
                                 @else
-                                    <span class="text-truncate">{{ $item->destination_location ?: ($item->origin_location ?: $item->location) }}</span>
+                                    <span class="text-truncate">{{ $rowDestLoc ?: $item->origin_location }}</span>
                                 @endif
                             </div>
                         </td>
@@ -653,18 +656,18 @@
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU MULAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="start_time" class="form-control" value="{{ now()->addDays(1)->setTime(8,30)->format('Y-m-d\TH:i') }}" required>
+                            <label class="form-label small fw-semibold text-secondary" for="create_sched_start">WAKTU MULAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="create_sched_start" name="start_time" class="form-control" value="{{ now()->addDays(1)->setTime(8,30)->format('Y-m-d\TH:i') }}" onchange="syncScheduleStatusFromDates('create_sched_start', 'create_sched_end', 'create_sched_status')" oninput="syncScheduleStatusFromDates('create_sched_start', 'create_sched_end', 'create_sched_status')" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU SELESAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" name="end_time" class="form-control" value="{{ now()->addDays(1)->setTime(11,30)->format('Y-m-d\TH:i') }}" required>
+                            <label class="form-label small fw-semibold text-secondary" for="create_sched_end">WAKTU SELESAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="create_sched_end" name="end_time" class="form-control" value="{{ now()->addDays(1)->setTime(11,30)->format('Y-m-d\TH:i') }}" onchange="syncScheduleStatusFromDates('create_sched_start', 'create_sched_end', 'create_sched_status')" oninput="syncScheduleStatusFromDates('create_sched_start', 'create_sched_end', 'create_sched_status')" required>
                         </div>
                     </div>
 
-                    <!-- 2 Kolom Lokasi: Asal & Tujuan -->
+                    <!-- Lokasi Asal Perjalanan (Tujuan otomatis dari Wilayah Tugas Survei & Sensus) -->
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-12">
                             <label class="form-label small fw-semibold text-secondary" for="create_sched_origin_location">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="bi bi-geo-alt text-primary"></i></span>
@@ -674,24 +677,23 @@
                                     @endforeach
                                 </select>
                             </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN <span class="text-danger">*</span></label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-danger"></i></span>
-                                <input type="text" name="destination_location" class="form-control" placeholder="Contoh: Kecamatan Lasusua / Desa..." required>
+                            <div class="form-text small text-muted">
+                                <i class="bi bi-info-circle me-1"></i> Lokasi tujuan perjalanan otomatis di-generate di halaman detail dari kolom <strong>Wilayah Tugas</strong> petugas pada menu Survei &amp; Sensus.
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-12">
-                            <label class="form-label small fw-semibold text-secondary">STATUS JADWAL <span class="text-danger">*</span></label>
-                            <select name="status" class="form-select" required>
+                            <label class="form-label small fw-semibold text-secondary" for="create_sched_status">STATUS JADWAL <span class="text-danger">*</span></label>
+                            <select id="create_sched_status" name="status" class="form-select" required>
                                 <option value="scheduled" selected>Terjadwal</option>
                                 <option value="in_progress">Sedang Berlangsung</option>
                                 <option value="completed">Selesai</option>
                             </select>
+                            <div class="form-text small text-muted" style="font-size: 0.72rem;">
+                                <i class="bi bi-arrow-repeat me-1"></i> Otomatis menyesuaikan tanggal <strong>WAKTU MULAI &amp; SELESAI</strong> (hari ini = Sedang Berlangsung, tanggal mendatang = Terjadwal).
+                            </div>
                         </div>
                     </div>
 
@@ -776,18 +778,18 @@
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU MULAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" id="edit_sched_start" name="start_time" class="form-control" required>
+                            <label class="form-label small fw-semibold text-secondary" for="edit_sched_start">WAKTU MULAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="edit_sched_start" name="start_time" class="form-control" onchange="syncScheduleStatusFromDates('edit_sched_start', 'edit_sched_end', 'edit_sched_status')" oninput="syncScheduleStatusFromDates('edit_sched_start', 'edit_sched_end', 'edit_sched_status')" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">WAKTU SELESAI <span class="text-danger">*</span></label>
-                            <input type="datetime-local" id="edit_sched_end" name="end_time" class="form-control" required>
+                            <label class="form-label small fw-semibold text-secondary" for="edit_sched_end">WAKTU SELESAI <span class="text-danger">*</span></label>
+                            <input type="datetime-local" id="edit_sched_end" name="end_time" class="form-control" onchange="syncScheduleStatusFromDates('edit_sched_start', 'edit_sched_end', 'edit_sched_status')" oninput="syncScheduleStatusFromDates('edit_sched_start', 'edit_sched_end', 'edit_sched_status')" required>
                         </div>
                     </div>
 
-                    <!-- 2 Kolom Lokasi: Asal & Tujuan -->
+                    <!-- Lokasi Asal Perjalanan -->
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-12">
                             <label class="form-label small fw-semibold text-secondary" for="edit_sched_origin_location">LOKASI ASAL PERJALANAN <span class="text-danger">*</span></label>
                             <div class="input-group">
                                 <span class="input-group-text bg-white"><i class="bi bi-geo-alt text-primary"></i></span>
@@ -797,25 +799,24 @@
                                     @endforeach
                                 </select>
                             </div>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-semibold text-secondary">LOKASI TUJUAN PERJALANAN <span class="text-danger">*</span></label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-white"><i class="bi bi-geo-alt-fill text-danger"></i></span>
-                                <input type="text" id="edit_sched_destination_location" name="destination_location" class="form-control" required>
+                            <div class="form-text small text-muted">
+                                <i class="bi bi-info-circle me-1"></i> Lokasi tujuan perjalanan di-generate otomatis di halaman detail dari kolom <strong>Wilayah Tugas</strong> Survei &amp; Sensus.
                             </div>
                         </div>
                     </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-12">
-                            <label class="form-label small fw-semibold text-secondary">STATUS JADWAL <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-semibold text-secondary" for="edit_sched_status">STATUS JADWAL <span class="text-danger">*</span></label>
                             <select id="edit_sched_status" name="status" class="form-select" required>
                                 <option value="scheduled">Terjadwal</option>
                                 <option value="in_progress">Sedang Berlangsung</option>
                                 <option value="completed">Selesai</option>
                                 <option value="cancelled">Dibatalkan</option>
                             </select>
+                            <div class="form-text small text-muted" style="font-size: 0.72rem;">
+                                <i class="bi bi-arrow-repeat me-1"></i> Otomatis mengikuti tanggal <strong>WAKTU MULAI &amp; SELESAI</strong> (kecuali Dibatalkan).
+                            </div>
                         </div>
                     </div>
 
@@ -1063,7 +1064,7 @@
             const rawOrigin = (item.origin_location || '').trim();
             const lowerOrigin = rawOrigin.toLowerCase();
             let resolvedOption = '{{ \App\Models\Schedule::ORIGIN_KANTOR_BPS }}';
-            if (lowerOrigin.includes('wilayah tugas')) {
+            if (lowerOrigin.includes('wilayah asal') || lowerOrigin.includes('wilayah tugas')) {
                 resolvedOption = '{{ \App\Models\Schedule::ORIGIN_WILAYAH_TUGAS }}';
             } else if (rawOrigin && !['kantor bps kolaka utara', 'kantor bps kabupaten kolaka utara'].includes(lowerOrigin)) {
                 if (!Array.from(origSelect.options).some(opt => opt.value === rawOrigin)) {
@@ -1076,11 +1077,8 @@
             }
             origSelect.value = resolvedOption;
         }
-        const destInput = document.getElementById('edit_sched_destination_location');
-        if (destInput) {
-            destInput.value = item.destination_location || item.location || '';
-        }
         document.getElementById('edit_sched_status').value = item.status;
+        syncScheduleStatusFromDates('edit_sched_start', 'edit_sched_end', 'edit_sched_status');
         document.getElementById('edit_sched_notes').value = item.notes || '';
 
         const modal = new bootstrap.Modal(document.getElementById('editScheduleModal'));
@@ -1124,10 +1122,15 @@
         let pplCount = 0;
         let pmlCount = 0;
         let pengawasCount = 0;
+        let unassignedRoleCount = 0;
 
         involved.forEach(off => {
             const roles = Array.isArray(off.activity_roles) ? off.activity_roles : [];
             const rolesUpper = roles.map(r => String(r).toUpperCase());
+            if (off.has_role === false || rolesUpper.length === 0) {
+                unassignedRoleCount++;
+                return;
+            }
             if (rolesUpper.includes('PPL') || rolesUpper.includes('PCL')) pplCount++;
             if (rolesUpper.includes('PML')) pmlCount++;
             if (rolesUpper.includes('PENGAWAS KABUPATEN') || rolesUpper.includes('PSMS')) pengawasCount++;
@@ -1141,12 +1144,22 @@
 
         if (involved.length > 0) {
             if (badgeEl) {
-                badgeEl.className = 'badge bg-success-subtle text-success border border-success-subtle';
-                badgeEl.textContent = `${pplCount} PPL • ${pmlCount} PML • ${pengawasCount} Pengawas`;
+                if (unassignedRoleCount > 0) {
+                    badgeEl.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle';
+                    badgeEl.textContent = `${pplCount} PPL • ${pmlCount} PML • ${pengawasCount} Pengawas • ${unassignedRoleCount} Belum Ada Role`;
+                } else {
+                    badgeEl.className = 'badge bg-success-subtle text-success border border-success-subtle';
+                    badgeEl.textContent = `${pplCount} PPL • ${pmlCount} PML • ${pengawasCount} Pengawas`;
+                }
             }
             if (hintEl) {
-                hintEl.className = 'form-text small text-success';
-                hintEl.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> Terdaftar di kegiatan ini: <strong>${involved.length} petugas</strong> siap ditempatkan sesuai pilihan.`;
+                if (unassignedRoleCount > 0) {
+                    hintEl.className = 'form-text small text-warning-emphasis';
+                    hintEl.innerHTML = `<i class="bi bi-exclamation-triangle-fill text-warning me-1"></i> Terdapat <strong>${unassignedRoleCount} petugas</strong> yang belum didelegasikan role di menu Survei &amp; Sensus (dari total ${involved.length} petugas terdaftar).`;
+                } else {
+                    hintEl.className = 'form-text small text-success';
+                    hintEl.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> Terdaftar di kegiatan ini: <strong>${involved.length} petugas</strong> siap ditempatkan sesuai pilihan.`;
+                }
             }
         } else {
             if (badgeEl) {
@@ -1234,6 +1247,34 @@
         }
     }
 
+    function syncScheduleStatusFromDates(startInputId, endInputId, statusSelectId, forceOverride = false) {
+        const startEl = document.getElementById(startInputId);
+        const endEl = document.getElementById(endInputId);
+        const statusEl = document.getElementById(statusSelectId);
+        if (!startEl || !statusEl || !startEl.value) return;
+
+        if (!forceOverride && statusEl.value === 'cancelled') {
+            return;
+        }
+
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const todayStr = `${yyyy}-${mm}-${dd}`;
+
+        const startDate = startEl.value.substring(0, 10);
+        const endDate = (endEl && endEl.value) ? endEl.value.substring(0, 10) : startDate;
+
+        if (todayStr < startDate) {
+            statusEl.value = 'scheduled';
+        } else if (todayStr <= endDate) {
+            statusEl.value = 'in_progress';
+        } else {
+            statusEl.value = 'completed';
+        }
+    }
+
     // Create modal & filter listeners
     document.addEventListener('DOMContentLoaded', function() {
         syncFilterAgendaOptions(true);
@@ -1243,6 +1284,7 @@
             createModal.addEventListener('show.bs.modal', function() {
                 syncScheduleGroupHint('create_sched_assignment', 'create_sched_officer_group', 'create_sched_group_badge', 'create_sched_group_hint');
                 syncScheduleBasisFromAssignment();
+                syncScheduleStatusFromDates('create_sched_start', 'create_sched_end', 'create_sched_status', true);
             });
         }
     });

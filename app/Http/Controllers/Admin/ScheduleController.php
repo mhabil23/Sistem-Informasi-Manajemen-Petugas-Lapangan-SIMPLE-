@@ -30,7 +30,9 @@ class ScheduleController extends Controller
 
     public function index(Request $request)
     {
-        $query = Schedule::with(['assignment', 'officer', 'scheduleOfficers.user']);
+        Schedule::syncStatusesByDates();
+
+        $query = Schedule::with(['assignment.assignmentOfficers', 'officer', 'scheduleOfficers.user']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -160,6 +162,41 @@ class ScheduleController extends Controller
         ));
     }
 
+    private function resolveAssignmentDestinationSummary(?int $assignmentId, array $targetUserIds = []): ?string
+    {
+        if (!$assignmentId) {
+            return null;
+        }
+
+        $assignment = Assignment::with('assignmentOfficers')->find($assignmentId);
+        if (!$assignment) {
+            return null;
+        }
+
+        $activeOfficers = $assignment->assignmentOfficers->where('is_active', true);
+        if (!empty($targetUserIds)) {
+            $normalizedIds = array_map('intval', $targetUserIds);
+            $matched = $activeOfficers->filter(fn ($ao) => in_array((int) $ao->user_id, $normalizedIds, true));
+            if ($matched->isNotEmpty()) {
+                $activeOfficers = $matched;
+            }
+        }
+
+        $destinations = $activeOfficers
+            ->map(fn ($ao) => trim((string) $ao->resolved_destination_location))
+            ->filter(fn ($loc) => $loc !== '')
+            ->unique(fn ($loc) => strtolower($loc))
+            ->values()
+            ->all();
+
+        if (!empty($destinations)) {
+            return implode(', ', $destinations);
+        }
+
+        $asgnLocation = trim((string) ($assignment->location ?? ''));
+        return $asgnLocation !== '' ? $asgnLocation : null;
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -200,8 +237,41 @@ class ScheduleController extends Controller
             'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
+        // Siapkan target petugas sejak awal agar lokasi tujuan dapat di-generate dari Wilayah Tugas Survei & Sensus
+        $targetUserIds = [];
+        if (!empty($validated['officer_ids'])) {
+            $targetUserIds = $validated['officer_ids'];
+        } elseif (!empty($validated['officer_id'])) {
+            $targetUserIds = [$validated['officer_id']];
+        }
+
+        $userRolesMap = [];
+        $linkedAssignment = !empty($validated['assignment_id'])
+            ? Assignment::with('assignmentOfficers.user')->find($validated['assignment_id'])
+            : null;
+        if (!empty($validated['officer_group'])) {
+            [$groupUserIds, $userRolesMap] = $this->resolveGroupOfficers($linkedAssignment, $validated['officer_group']);
+            $targetUserIds = array_merge($targetUserIds, $groupUserIds);
+        }
+        $targetUserIds = array_values(array_unique(array_filter($targetUserIds)));
+
         $validated['origin_location'] = !empty($validated['origin_location']) ? trim($validated['origin_location']) : Schedule::ORIGIN_KANTOR_BPS;
-        $validated['destination_location'] = !empty($validated['destination_location']) ? trim($validated['destination_location']) : ($validated['location'] ?? 'Wilayah Tugas');
+        $validated['status'] = Schedule::resolveStatusForDates(
+            $validated['start_time'],
+            $validated['end_time'],
+            $validated['status'] ?? null
+        );
+        $explicitDest = trim((string) ($validated['destination_location'] ?? ''));
+        if ($explicitDest !== '') {
+            $validated['destination_location'] = $explicitDest;
+        } elseif (!empty($validated['location'])) {
+            $validated['destination_location'] = trim((string) $validated['location']);
+        } else {
+            $validated['destination_location'] = $this->resolveAssignmentDestinationSummary(
+                !empty($validated['assignment_id']) ? (int) $validated['assignment_id'] : null,
+                $targetUserIds
+            ) ?? 'Wilayah Tugas';
+        }
         $validated['location'] = $validated['destination_location'] ? ($validated['origin_location'] . ' → ' . $validated['destination_location']) : $validated['origin_location'];
 
         $validated['officer_status'] = $validated['officer_status'] ?? 'active';
@@ -212,6 +282,35 @@ class ScheduleController extends Controller
         $costPayload = $this->resolvePerjadinCostPayload($request, $validated['perjadin_unit']);
         $validated['transport_cost'] = $costPayload['transport_cost'];
         $validated['daily_allowance'] = $costPayload['daily_allowance'];
+        $validated['status'] = Schedule::resolveStatusForDates(
+            $validated['start_time'],
+            $validated['end_time'],
+            $validated['status'] ?? null
+        );
+
+        if (array_key_exists('basis_dipa', $validated)) {
+            $validated['basis_dipa'] = trim((string) ($validated['basis_dipa'] ?? '')) !== ''
+                ? trim((string) $validated['basis_dipa'])
+                : null;
+        }
+        if (array_key_exists('sk_number', $validated)) {
+            $validated['sk_number'] = trim((string) ($validated['sk_number'] ?? '')) !== ''
+                ? trim((string) $validated['sk_number'])
+                : null;
+        }
+        if (array_key_exists('sk_date', $validated)) {
+            $validated['sk_date'] = !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null;
+        }
+        if (array_key_exists('sk_subject', $validated)) {
+            $validated['sk_subject'] = trim((string) ($validated['sk_subject'] ?? '')) !== ''
+                ? trim((string) $validated['sk_subject'])
+                : null;
+        }
+        if (array_key_exists('sk_document_link', $validated)) {
+            $validated['sk_document_link'] = trim((string) ($validated['sk_document_link'] ?? '')) !== ''
+                ? trim((string) $validated['sk_document_link'])
+                : null;
+        }
         $validated['basis_dipa'] = isset($validated['basis_dipa']) && trim((string) $validated['basis_dipa']) !== ''
             ? trim((string) $validated['basis_dipa'])
             : null;
@@ -234,38 +333,18 @@ class ScheduleController extends Controller
         $stDate = $request->input('st_date');
         $basisSt = trim((string) ($request->input('basis_st') ?? ''));
 
-        if (!empty($validated['assignment_id']) && ($basisDipa !== '' || $stNumber !== '' || !empty($stDate) || $basisSt !== '')) {
-            $linkedAssignment = Assignment::find($validated['assignment_id']);
-            if ($linkedAssignment) {
-                $updateData = [];
-                if ($basisDipa !== '') $updateData['basis_dipa'] = $basisDipa;
-                if ($stNumber !== '') $updateData['st_number'] = $stNumber;
-                if (!empty($stDate)) $updateData['st_date'] = $stDate;
-                if ($basisSt !== '') $updateData['basis_st'] = $basisSt;
-                if (!empty($updateData)) {
-                    $linkedAssignment->update($updateData);
-                }
+        if ($linkedAssignment && ($basisDipa !== '' || $stNumber !== '' || !empty($stDate) || $basisSt !== '')) {
+            $updateData = [];
+            if ($basisDipa !== '') $updateData['basis_dipa'] = $basisDipa;
+            if ($stNumber !== '') $updateData['st_number'] = $stNumber;
+            if (!empty($stDate)) $updateData['st_date'] = $stDate;
+            if ($basisSt !== '') $updateData['basis_st'] = $basisSt;
+            if (!empty($updateData)) {
+                $linkedAssignment->update($updateData);
             }
         }
 
         // Alokasi otomatis anggota petugas ke jadwal
-        $targetUserIds = [];
-        if (!empty($validated['officer_ids'])) {
-            $targetUserIds = $validated['officer_ids'];
-        } elseif (!empty($validated['officer_id'])) {
-            $targetUserIds = [$validated['officer_id']];
-        }
-
-        $userRolesMap = [];
-        if (!empty($validated['officer_group'])) {
-            $assignment = !empty($validated['assignment_id'])
-                ? Assignment::with('assignmentOfficers.user')->find($validated['assignment_id'])
-                : null;
-            [$groupUserIds, $userRolesMap] = $this->resolveGroupOfficers($assignment, $validated['officer_group']);
-            $targetUserIds = array_merge($targetUserIds, $groupUserIds);
-        }
-
-        $targetUserIds = array_unique(array_filter($targetUserIds));
         foreach ($targetUserIds as $uId) {
             $u = User::find($uId);
             if (!$u) continue;
@@ -341,14 +420,33 @@ class ScheduleController extends Controller
             'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
+            'basis_dipa' => ['nullable', 'string', 'max:1000'],
+            'sk_number' => ['nullable', 'string', 'max:150'],
+            'sk_date' => ['nullable', 'date'],
+            'sk_subject' => ['nullable', 'string', 'max:1000'],
+            'sk_document_link' => ['nullable', 'string', 'max:500'],
         ], [
             'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
             'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
         ]);
 
-        if (!empty($validated['origin_location']) || !empty($validated['destination_location'])) {
+        if (!empty($validated['origin_location']) || array_key_exists('destination_location', $validated)) {
             $orig = !empty($validated['origin_location']) ? trim($validated['origin_location']) : ($schedule->origin_location ?: 'Kantor BPS Kabupaten Kolaka Utara');
-            $dest = !empty($validated['destination_location']) ? trim($validated['destination_location']) : ($schedule->destination_location ?: ($validated['location'] ?? 'Wilayah Tugas'));
+            $targetAssignmentId = array_key_exists('assignment_id', $validated)
+                ? (!empty($validated['assignment_id']) ? (int) $validated['assignment_id'] : null)
+                : ($schedule->assignment_id ? (int) $schedule->assignment_id : null);
+
+            if (array_key_exists('destination_location', $validated)) {
+                $explicitDest = trim((string) ($validated['destination_location'] ?? ''));
+                $dest = $explicitDest !== ''
+                    ? $explicitDest
+                    : ($this->resolveAssignmentDestinationSummary($targetAssignmentId) ?? ($validated['location'] ?? 'Wilayah Tugas'));
+            } elseif (Schedule::isPlaceholderDestination($schedule->destination_location) || ($targetAssignmentId && $targetAssignmentId !== (int) $schedule->assignment_id)) {
+                $dest = $this->resolveAssignmentDestinationSummary($targetAssignmentId) ?? ($schedule->destination_location ?: 'Wilayah Tugas');
+            } else {
+                $dest = $schedule->destination_location ?: ($validated['location'] ?? 'Wilayah Tugas');
+            }
+
             $validated['origin_location'] = $orig;
             $validated['destination_location'] = $dest;
             $validated['location'] = $dest ? ($orig . ' → ' . $dest) : $orig;
@@ -362,6 +460,35 @@ class ScheduleController extends Controller
         $costPayload = $this->resolvePerjadinCostPayload($request, $validated['perjadin_unit'], $schedule);
         $validated['transport_cost'] = $costPayload['transport_cost'];
         $validated['daily_allowance'] = $costPayload['daily_allowance'];
+        $validated['status'] = Schedule::resolveStatusForDates(
+            $validated['start_time'],
+            $validated['end_time'],
+            $validated['status'] ?? null
+        );
+
+        if (array_key_exists('basis_dipa', $validated)) {
+            $validated['basis_dipa'] = trim((string) ($validated['basis_dipa'] ?? '')) !== ''
+                ? trim((string) $validated['basis_dipa'])
+                : null;
+        }
+        if (array_key_exists('sk_number', $validated)) {
+            $validated['sk_number'] = trim((string) ($validated['sk_number'] ?? '')) !== ''
+                ? trim((string) $validated['sk_number'])
+                : null;
+        }
+        if (array_key_exists('sk_date', $validated)) {
+            $validated['sk_date'] = !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null;
+        }
+        if (array_key_exists('sk_subject', $validated)) {
+            $validated['sk_subject'] = trim((string) ($validated['sk_subject'] ?? '')) !== ''
+                ? trim((string) $validated['sk_subject'])
+                : null;
+        }
+        if (array_key_exists('sk_document_link', $validated)) {
+            $validated['sk_document_link'] = trim((string) ($validated['sk_document_link'] ?? '')) !== ''
+                ? trim((string) $validated['sk_document_link'])
+                : null;
+        }
 
         $schedule->update($validated);
 
@@ -409,6 +536,9 @@ class ScheduleController extends Controller
 
     public function show(Schedule $schedule)
     {
+        Schedule::syncStatusesByDates();
+        $schedule->refresh();
+
         $schedule->load(['assignment.assignmentOfficers.user', 'scheduleOfficers.user', 'officer']);
 
         // Auto-seed if legacy schedule had officer_id but no scheduleOfficers yet
@@ -449,6 +579,7 @@ class ScheduleController extends Controller
         $pplCount = 0;
         $pmlCount = 0;
         $pengawasCount = 0;
+        $unassignedRoleCount = 0;
         $totalGroupCount = 0;
         $pplRemaining = 0;
         $pmlRemaining = 0;
@@ -467,11 +598,16 @@ class ScheduleController extends Controller
                 $isExplicitPengawas = in_array('PENGAWAS KABUPATEN', $rolesUpper, true) || in_array('PSMS', $rolesUpper, true);
 
                 if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
-                    $isUserPml = in_array($ao->user->role, ['pegawai', 'admin', 'pimpinan'], true);
-                    $isUserPpl = ($ao->user->role === 'petugas');
-                    $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH') || $isUserPpl;
-                    $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
-                    $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA') || $isUserPml);
+                    if (trim((string) ($ao->activity_role ?? '')) === '') {
+                        $unassignedRoleCount++;
+                    } else {
+                        $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH');
+                        $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
+                        $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA'));
+                        if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
+                            $unassignedRoleCount++;
+                        }
+                    }
                 }
 
                 $isInSchedule = in_array((int) $ao->user_id, $existingScheduleUserIds, true);
@@ -512,6 +648,7 @@ class ScheduleController extends Controller
             'ppl' => $pplCount,
             'pml' => $pmlCount,
             'pengawas' => $pengawasCount,
+            'unassigned_roles' => $unassignedRoleCount,
             'total' => $totalGroupCount,
             'ppl_remaining' => $pplRemaining,
             'pml_remaining' => $pmlRemaining,
@@ -554,11 +691,16 @@ class ScheduleController extends Controller
                 $isExplicitPengawas = in_array('PENGAWAS KABUPATEN', $rolesUpper, true) || in_array('PSMS', $rolesUpper, true);
 
                 if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
-                    $isUserPml = in_array($ao->user->role, ['pegawai', 'admin', 'pimpinan'], true);
-                    $isUserPpl = ($ao->user->role === 'petugas');
-                    $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH') || $isUserPpl;
-                    $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
-                    $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA') || $isUserPml);
+                    if (trim((string) ($ao->activity_role ?? '')) === '') {
+                        $unassignedRoleCount++;
+                    } else {
+                        $isExplicitPpl = str_contains($roleText, 'PPL') || str_contains($roleText, 'PCL') || str_contains($roleText, 'PENDATA') || str_contains($roleText, 'PENCACAH');
+                        $isExplicitPengawas = str_contains($roleText, 'PENGAWAS KABUPATEN');
+                        $isExplicitPml = !$isExplicitPengawas && (str_contains($roleText, 'PML') || str_contains($roleText, 'PENGAWAS') || str_contains($roleText, 'PEMERIKSA'));
+                        if (!$isExplicitPpl && !$isExplicitPml && !$isExplicitPengawas) {
+                            $unassignedRoleCount++;
+                        }
+                    }
                 }
 
                 if ($group === 'all_ppl' && $isExplicitPpl) {
@@ -939,15 +1081,15 @@ class ScheduleController extends Controller
             'Alokasi',
             'Tgl Pelaksanaan Lapangan',
             'Jumlah Sampel',
-            'Satuan Sampel',
+            'Satuan Sampel (1 bila rumah tangga; 2 = usaha; 3 = keluarga; 4 = sensus; 5 = blok sensus; 6 = SLS; 7 = Responden)',
             'Jumlah Perjadin',
-            'Satuan Perjadin',
+            'Satuan Perjadin (kode 1 untuk OK; kode 2 untuk OP)',
             'Biaya Translok (Rp)',
             'Uang Harian (Rp)',
             'Lokasi Tujuan Perjalanan',
-            'Nomor SK',
-            'Tanggal SK',
-            'Perihal SK',
+            'Nomor Surat Tugas',
+            'Tanggal Surat Tugas',
+            'Perihal Surat Tugas',
             'Link Dokumen SK',
         ];
 
@@ -975,9 +1117,9 @@ class ScheduleController extends Controller
                 $hasDuplicates ? 'Perjadin #' . $allocNumber : 'Utama',
                 $officer->execution_date ? $officer->execution_date->format('Y-m-d') : '-',
                 (int) ($officer->sample_quota ?? 0),
-                $officer->sample_unit ?? 'Rumah Tangga',
+                (string) Schedule::sampleUnitToExcelCode($officer->sample_unit ?? 'Rumah Tangga'),
                 (int) ($officer->perjadin_quota ?? 0),
-                $unitDisplay,
+                (string) Schedule::perjadinUnitToExcelCode($unitDisplay),
                 $translokAmt !== null ? (string) $translokAmt : '-',
                 ($unitDisplay === Schedule::UNIT_OP && $dailyAmt !== null) ? (string) $dailyAmt : '-',
                 $destLoc !== '' ? $destLoc : '-',
@@ -988,7 +1130,7 @@ class ScheduleController extends Controller
             ];
         }
 
-        $colWidths = [6, 32, 22, 18, 18, 14, 22, 15, 18, 16, 16, 20, 20, 28, 24, 15, 34, 38];
+        $colWidths = [6, 32, 22, 18, 18, 14, 22, 15, 38, 16, 32, 20, 20, 28, 24, 15, 34, 38];
         $tmpPath = tempnam(sys_get_temp_dir(), 'exp_sched_officers_') . '.xlsx';
         $this->createCleanXlsxTemplate($tmpPath, $headersList, $rows, 'Daftar Petugas', $colWidths);
 
@@ -1576,16 +1718,20 @@ class ScheduleController extends Controller
 
             $sampleVal = $this->findColValue($row, ['jumlahsampel', 'jmlsampel', 'sampel', 'kuotasampel']);
             $sampleQuota = is_numeric($sampleVal) ? max(0, (int) $sampleVal) : 0;
-            $sampleUnit = $cleanDash($this->findColValue($row, ['satuansampel', 'unitsampel']))
-                ?? ($schedule->sample_unit ?: 'Rumah Tangga');
+            $sampleUnit = Schedule::parseSampleUnitFromExcel(
+                $cleanDash($this->findColValue($row, ['satuansampel', 'unitsampel'])),
+                $schedule->sample_unit ?: 'Rumah Tangga'
+            );
 
             $perjadinVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
             $rawPerjadin = is_numeric($perjadinVal) ? (int) $perjadinVal : 1;
             $perjadinClamped = ($rawPerjadin > 1);
             $perjadinQuota = min(1, max(0, $rawPerjadin));
 
-            $unitVal = strtoupper($cleanDash($this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'])) ?? ($schedule->perjadin_unit ?: 'OK'));
-            $perjadinUnit = str_contains($unitVal, 'OP') ? Schedule::UNIT_OP : Schedule::UNIT_OK;
+            $perjadinUnit = Schedule::parsePerjadinUnitFromExcel(
+                $cleanDash($this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'])),
+                $schedule->perjadin_unit ?: Schedule::UNIT_OK
+            );
 
             $translokRaw = $cleanDash($this->findColValue($row, ['biayatranslokrp', 'biayatranslok', 'translok', 'transportcost']));
             $dailyRaw = $cleanDash($this->findColValue($row, ['uangharianrp', 'uangharian', 'dailyallowance']));
@@ -1593,10 +1739,10 @@ class ScheduleController extends Controller
 
             $execDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tglpelaksanaanlapangan', 'tanggalpelaksanaanlapangan', 'tgllapangan', 'tanggallapangan', 'executiondate'])));
             $destLoc = $cleanDash($this->findColValue($row, ['lokasitujuanperjalanan', 'lokasitujuan', 'tujuanperjalanan', 'destinationlocation', 'wilayahtugas']));
-            $skNumber = $cleanDash($this->findColValue($row, ['nomorsk', 'nosk', 'sknumber']));
-            $skDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsk', 'tglsk', 'skdate'])));
-            $skSubject = $cleanDash($this->findColValue($row, ['perihalsk', 'perihal', 'sksubject']));
-            $skLink = $cleanDash($this->findColValue($row, ['linkdokumensk', 'linksk', 'dokumensk', 'skdocumentlink']));
+            $skNumber = $cleanDash($this->findColValue($row, ['nomorsurattugas', 'nosurattugas', 'nomorsk', 'nosk', 'sknumber']));
+            $skDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsurattugas', 'tglsurattugas', 'tanggalsk', 'tglsk', 'skdate'])));
+            $skSubject = $cleanDash($this->findColValue($row, ['perihalsurattugas', 'prihalsurattugas', 'perihalsk', 'prihalsk', 'perihal', 'sksubject']));
+            $skLink = $cleanDash($this->findColValue($row, ['linkdokumensurattugas', 'linksurattugas', 'linkdokumensk', 'linksk', 'dokumensk', 'skdocumentlink']));
 
             $normalized[] = [
                 'no' => count($normalized) + 1,

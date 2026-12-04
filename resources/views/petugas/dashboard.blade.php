@@ -399,6 +399,34 @@
 <div class="bento-dashboard-wrapper {{ $periodThemeClass }}">
 
     <!-- ==============================================================
+         1B. PEMBERITAHUAN KUOTA PERJADIN SIAP DIAJUKAN
+         ============================================================== -->
+    @if(($pendingPerjadinTotal ?? 0) > 0)
+        <div class="p-3 mb-3 shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2.5" style="background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 16px;">
+            <div class="d-flex align-items-start gap-2.5">
+                <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0 text-white" style="width: 36px; height: 36px; background: #F37021;">
+                    <i class="bi bi-briefcase-fill"></i>
+                </div>
+                <div>
+                    <div class="fw-bold text-dark small mb-0.5">
+                        Ada {{ $pendingPerjadinTotal }} Agenda Perjalanan Dinas Disediakan untuk Anda
+                        @if(($readyPerjadinCount ?? 0) > 0)
+                            <span class="badge bg-success text-white rounded-pill ms-1" style="font-size: 0.65rem;">{{ $readyPerjadinCount }} Siap Diajukan</span>
+                        @endif
+                    </div>
+                    <div class="text-muted" style="font-size: 0.76rem;">
+                        Administrator telah mengalokasikan kuota perjalanan dinas sesuai jadwal Anda. Silakan cek daftar dan lengkapi pengajuan pada tanggal pelaksanaan.
+                    </div>
+                </div>
+            </div>
+            <a href="{{ route('petugas.reports.index') }}" class="btn btn-sm py-1.5 px-3 rounded-pill text-white fw-bold d-inline-flex align-items-center gap-1.5 shadow-sm flex-shrink-0" style="font-size: 0.76rem; background: #F37021; border: none;">
+                <i class="bi bi-clipboard2-check-fill"></i>
+                <span>Lihat &amp; Ajukan Perjadin</span>
+            </a>
+        </div>
+    @endif
+
+    <!-- ==============================================================
          1. NOTIFIKASI / PESAN KHUSUS DARI ADMINISTRATOR (TAMPIL SEMENTARA ~5 DETIK)
          ============================================================== -->
     @if(isset($officerNotices) && $officerNotices->isNotEmpty())
@@ -685,8 +713,8 @@
                     <div class="bento-action-text">
                         <div class="d-flex align-items-center gap-1.5 flex-wrap">
                             <span class="bento-action-title">Laporan Perjadin</span>
-                            <span class="badge {{ $reportsRevision > 0 ? 'bg-danger text-white' : ($reportsApproved > 0 ? 'bg-success-subtle text-success border' : 'bg-secondary-subtle text-secondary border') }} bento-action-badge">
-                                {{ $reportsRevision > 0 ? $reportsRevision . ' Revisi' : ($reportsApproved > 0 ? $reportsApproved . ' ACC' : ($reportsSubmitted > 0 ? $reportsSubmitted . ' Menunggu' : 'Draft')) }}
+                            <span class="badge {{ $reportsRevision > 0 ? 'bg-danger text-white' : (($readyPerjadinCount ?? 0) > 0 ? 'bg-warning text-dark' : (($pendingPerjadinTotal ?? 0) > 0 ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : ($reportsApproved > 0 ? 'bg-success-subtle text-success border' : 'bg-secondary-subtle text-secondary border'))) }} bento-action-badge">
+                                {{ $reportsRevision > 0 ? $reportsRevision . ' Revisi' : (($readyPerjadinCount ?? 0) > 0 ? $readyPerjadinCount . ' Siap Lapor' : (($pendingPerjadinTotal ?? 0) > 0 ? $pendingPerjadinTotal . ' Terjadwal' : ($reportsApproved > 0 ? $reportsApproved . ' ACC' : ($reportsSubmitted > 0 ? $reportsSubmitted . ' Menunggu' : 'Draft')))) }}
                             </span>
                         </div>
                         <span class="bento-action-sub">Ajukan &amp; pantau persetujuan laporan perjadin</span>

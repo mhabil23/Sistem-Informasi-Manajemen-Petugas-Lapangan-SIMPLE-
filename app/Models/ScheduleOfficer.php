@@ -87,27 +87,30 @@ class ScheduleOfficer extends Model
             return $custom;
         }
 
-        $targetAssignmentOfficer = $assignmentOfficer;
-        if (!$targetAssignmentOfficer && $this->user_id) {
-            $targetSchedule = $schedule ?? $this->schedule;
-            if ($targetSchedule?->assignment && $targetSchedule->assignment->relationLoaded('assignmentOfficers')) {
-                $targetAssignmentOfficer = $targetSchedule->assignment->assignmentOfficers->firstWhere('user_id', $this->user_id);
+        $targetSchedule = $schedule ?? $this->schedule;
+        if (!$targetSchedule?->isDynamicOriginLocation()) {
+            $targetAssignmentOfficer = $assignmentOfficer;
+            if (!$targetAssignmentOfficer && $this->user_id && $targetSchedule?->assignment_id) {
+                if ($targetSchedule->relationLoaded('assignment')
+                    && $targetSchedule->assignment
+                    && $targetSchedule->assignment->relationLoaded('assignmentOfficers')
+                ) {
+                    $targetAssignmentOfficer = $targetSchedule->assignment->assignmentOfficers->firstWhere('user_id', $this->user_id);
+                } else {
+                    $targetAssignmentOfficer = AssignmentOfficer::where('assignment_id', $targetSchedule->assignment_id)
+                        ->where('user_id', $this->user_id)
+                        ->first();
+                }
+            }
+
+            $asgnDest = trim((string) ($targetAssignmentOfficer?->resolved_destination_location ?? ''));
+            if ($asgnDest !== '') {
+                return $asgnDest;
             }
         }
 
-        $asgnDest = trim((string) ($targetAssignmentOfficer?->destination_location ?? ''));
-        if ($asgnDest !== '') {
-            return $asgnDest;
-        }
-
-        $targetSchedule = $schedule ?? $this->schedule;
-        $schedDest = trim((string) ($targetSchedule?->destination_location ?? ''));
-        if ($schedDest !== '') {
-            return $schedDest;
-        }
-
-        $schedLoc = trim((string) ($targetSchedule?->location ?? ''));
-        return $schedLoc !== '' ? $schedLoc : null;
+        $schedSummary = $targetSchedule?->resolvedDestinationSummary();
+        return $schedSummary !== null && trim($schedSummary) !== '' ? trim($schedSummary) : null;
     }
 
     public function resolvedTransportCost(?Schedule $schedule = null): ?int
@@ -197,7 +200,7 @@ class ScheduleOfficer extends Model
 
         $parts = [];
         if (filled($this->sk_number)) {
-            $parts[] = 'Nomor SK ' . trim((string) $this->sk_number);
+            $parts[] = 'Nomor Surat Tugas ' . trim((string) $this->sk_number);
         }
         if ($this->sk_date) {
             $parts[] = 'Tanggal ' . $this->sk_date->translatedFormat('d F Y');

@@ -142,6 +142,8 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
 
     // Aksi Laporan Petugas & ACC/Basis Pelaksanaan (Admin)
     Route::put('/reports/basis-settings', [\App\Http\Controllers\Admin\ReportController::class, 'updateBasisSettings'])->name('reports.basis-settings');
+    Route::post('/reports/preview-excel', [\App\Http\Controllers\Admin\ReportController::class, 'previewExcel'])->name('reports.preview-excel');
+    Route::post('/reports/import-excel', [\App\Http\Controllers\Admin\ReportController::class, 'importExcel'])->name('reports.import-excel');
     Route::put('/reports/{report}', [\App\Http\Controllers\Admin\ReportController::class, 'update'])->name('reports.update');
     Route::patch('/reports/{report}/approve', [\App\Http\Controllers\Admin\ReportController::class, 'approve'])->name('reports.approve');
     Route::put('/reports/{report}/review', [\App\Http\Controllers\Admin\ReportController::class, 'review'])->name('reports.review');
@@ -222,6 +224,7 @@ Route::middleware(['auth', 'role:admin,pegawai'])->prefix('admin')->as('admin.')
 
     // Laporan Petugas (Read/Preview/Download)
     Route::get('/reports', [\App\Http\Controllers\Admin\ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export-excel', [\App\Http\Controllers\Admin\ReportController::class, 'exportExcel'])->name('reports.export-excel');
     Route::get('/reports/{report}', [\App\Http\Controllers\Admin\ReportController::class, 'show'])->name('reports.show');
     Route::get('/reports/{report}/download', [\App\Http\Controllers\Admin\ReportController::class, 'downloadPdf'])->name('reports.download');
     Route::get('/reports/{report}/preview', [\App\Http\Controllers\Admin\ReportController::class, 'previewPdf'])->name('reports.preview');

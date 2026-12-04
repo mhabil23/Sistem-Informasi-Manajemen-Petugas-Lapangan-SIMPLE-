@@ -558,6 +558,8 @@ class SimpleExcelParser
                     $tempMap['education'] = $col;
                 } elseif (str_contains($clean, 'posisi') || str_contains($clean, 'jabatan')) {
                     $tempMap['position'] = $col;
+                } elseif (str_contains($clean, 'pangkat') || str_contains($clean, 'golongan') || $clean === 'rank') {
+                    $tempMap['rank'] = $col;
                 } elseif (str_contains($clean, 'nik') || str_contains($clean, 'nip') || str_contains($clean, 'noktp')) {
                     $tempMap['nik'] = $col;
                 }
@@ -673,12 +675,21 @@ class SimpleExcelParser
                 $education = trim((string) $row[$matchedMap['education']]);
             }
 
-            // Extract Position
+            // Extract Position / Jabatan
             $position = 'Mitra Pendataan';
             if (isset($matchedMap['position']) && isset($row[$matchedMap['position']])) {
                 $pos = trim((string) $row[$matchedMap['position']]);
                 if (!empty($pos)) {
                     $position = $pos;
+                }
+            }
+
+            // Extract Pangkat / Golongan
+            $rank = '';
+            if (isset($matchedMap['rank']) && isset($row[$matchedMap['rank']])) {
+                $rawRank = trim((string) $row[$matchedMap['rank']]);
+                if ($rawRank !== '' && $rawRank !== '-') {
+                    $rank = $rawRank;
                 }
             }
 
@@ -706,6 +717,7 @@ class SimpleExcelParser
                 'birth_info' => $birthInfo,
                 'education' => $education,
                 'position' => $position,
+                'rank' => $rank,
                 'nik' => $nik,
             ];
         }

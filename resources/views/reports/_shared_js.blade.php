@@ -457,8 +457,8 @@
 
         const officerName = rep.resolved_officer_name || rep.officer_name || (rep.user ? rep.user.name : '-') || '-';
         const officerNik = rep.resolved_officer_nik || rep.officer_nip || (rep.user ? rep.user.nik : '-') || '-';
-        const officerRank = rep.officer_rank || (rep.user ? rep.user.rank : '-') || '-';
-        const officerPosition = rep.officer_position || (rep.user ? rep.user.position : '') || 'Mitra BPS Kabupaten Kolaka Utara';
+        const officerRank = rep.resolved_officer_rank || (rep.officer_rank && rep.officer_rank !== '-' ? rep.officer_rank : '') || (rep.user ? rep.user.rank : '-') || '-';
+        const officerPosition = rep.resolved_officer_position || rep.officer_position || (rep.user ? rep.user.position : '') || 'Mitra BPS Kabupaten Kolaka Utara';
         const idType = rep.id_type || 'NIK';
 
         document.getElementById('det_officer_name').innerText = officerName;

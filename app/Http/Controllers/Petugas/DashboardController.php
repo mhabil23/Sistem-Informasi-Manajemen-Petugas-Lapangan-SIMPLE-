@@ -144,6 +144,11 @@ class DashboardController extends Controller
         $showBerandaMenus = $berandaMenuService->shouldShowMenus();
         $berandaMenuState = $berandaMenuService->getState();
 
+        // 11. Jatah Perjadin dari Admin yang belum diajukan petugas
+        $pendingPerjadinSlots = Schedule::pendingOfficerSlotsForUser((int) $user->id);
+        $pendingPerjadinTotal = $pendingPerjadinSlots->count();
+        $readyPerjadinCount = $pendingPerjadinSlots->where('can_submit_by_date', true)->count();
+
         return view('petugas.dashboard', compact(
             'user',
             'totalAssignedTasks',
@@ -175,7 +180,10 @@ class DashboardController extends Controller
             'isAssignmentPortalEnabled',
             'assignmentEmptyMessage',
             'showBerandaMenus',
-            'berandaMenuState'
+            'berandaMenuState',
+            'pendingPerjadinSlots',
+            'pendingPerjadinTotal',
+            'readyPerjadinCount'
         ));
     }
 }

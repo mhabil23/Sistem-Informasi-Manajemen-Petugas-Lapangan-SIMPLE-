@@ -352,9 +352,6 @@
                 Halaman {{ $assignments->currentPage() }} dari {{ max(1, $assignments->lastPage()) }}
             </span>
             @if(auth()->user()->isAdmin())
-                <button type="button" class="btn btn-outline-success shadow-sm py-1.5 px-3 rounded-pill" style="font-size: 0.8rem;" data-bs-toggle="modal" data-bs-target="#importExcelModal">
-                    <i class="bi bi-file-earmark-excel-fill me-1"></i> Import Excel Kegiatan &amp; Sampel
-                </button>
                 <button type="button" class="btn-bps-orange shadow-sm py-1.5 px-3" style="font-size: 0.8rem;" data-bs-toggle="modal" data-bs-target="#createAssignmentModal">
                     <i class="bi bi-calendar-plus-fill me-1"></i> Buat Kegiatan Baru
                 </button>

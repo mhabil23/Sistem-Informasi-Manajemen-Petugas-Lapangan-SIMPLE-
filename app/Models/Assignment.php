@@ -199,20 +199,28 @@ class Assignment extends Model
                 $decodedRoles = is_string($row->activity_roles)
                     ? json_decode($row->activity_roles, true)
                     : $row->activity_roles;
-                $rolesList = AssignmentOfficer::resolveRolesForRow(
-                    is_array($decodedRoles) ? $decodedRoles : null,
-                    $row->activity_role ?? null
-                );
-                $shortLabels = array_map(
-                    fn(string $r) => AssignmentOfficer::roleBadgeMeta($r)['short_label'],
-                    $rolesList
-                );
-                $roleLabel = ' (' . implode(', ', $shortLabels) . ')';
+                $hasExplicitRole = (is_array($decodedRoles) && !empty($decodedRoles))
+                    || trim((string) ($row->activity_role ?? '')) !== '';
+                if ($hasExplicitRole) {
+                    $rolesList = AssignmentOfficer::resolveRolesForRow(
+                        is_array($decodedRoles) ? $decodedRoles : null,
+                        $row->activity_role ?? null
+                    );
+                    $shortLabels = array_map(
+                        fn(string $r) => AssignmentOfficer::roleBadgeMeta($r)['short_label'],
+                        $rolesList
+                    );
+                    $roleLabel = ' (' . implode(', ', $shortLabels) . ')';
+                } else {
+                    $rolesList = [];
+                    $roleLabel = ' (Belum Ada Role)';
+                }
                 $map[$row->assignment_id][] = [
                     'id' => (int) $row->id,
                     'name' => $row->name . $roleLabel,
                     'activity_role' => implode(', ', $rolesList),
                     'activity_roles' => $rolesList,
+                    'has_role' => $hasExplicitRole,
                 ];
             }
         }
