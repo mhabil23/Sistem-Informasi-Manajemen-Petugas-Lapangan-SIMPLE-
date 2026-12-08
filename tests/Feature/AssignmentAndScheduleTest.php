@@ -318,6 +318,59 @@ class AssignmentAndScheduleTest extends TestCase
         $response->assertSee('Identifikasi Sampel SPKRT Triwulan 1 2027');
         $response->assertSee('schedule-card-header', false);
         $response->assertSee('schedule-badges', false);
+
+        // Multi-officer schedule (officer_id = null, assigned via scheduleOfficers) appears ONLY for assigned officers
+        $otherOfficer = User::factory()->create([
+            'name' => 'Petugas Lain Tidak Bertugas',
+            'username' => 'petugas.lain.sched',
+            'role' => 'petugas',
+            'status' => 'active',
+        ]);
+
+        $multiSched = Schedule::create([
+            'title' => 'Agenda Khusus Petugas Terpilih',
+            'officer_id' => null,
+            'start_time' => now()->addDays(2)->setTime(8, 30),
+            'end_time' => now()->addDays(2)->setTime(16, 0),
+            'location' => 'Kec. Wawo',
+            'status' => 'scheduled',
+        ]);
+        \App\Models\ScheduleOfficer::create([
+            'schedule_id' => $multiSched->id,
+            'user_id' => $officer->id,
+            'is_active' => true,
+        ]);
+
+        Schedule::create([
+            'title' => 'Agenda Umum Tanpa Petugas',
+            'officer_id' => null,
+            'start_time' => now()->addDays(3)->setTime(8, 30),
+            'end_time' => now()->addDays(3)->setTime(16, 0),
+            'location' => 'Kantor BPS',
+            'status' => 'scheduled',
+        ]);
+
+        $assignedDash = $this->actingAs($officer)->get(route('petugas.dashboard'));
+        $assignedDash->assertOk();
+        $assignedDash->assertSee('Agenda Khusus Petugas Terpilih');
+        $assignedDash->assertDontSee('Agenda Umum Tanpa Petugas');
+
+        $assignedSchedPage = $this->actingAs($officer)->get(route('petugas.schedules.index'));
+        $assignedSchedPage->assertOk();
+        $assignedSchedPage->assertSee('Agenda Khusus Petugas Terpilih');
+        $assignedSchedPage->assertDontSee('Agenda Umum Tanpa Petugas');
+
+        $otherDash = $this->actingAs($otherOfficer)->get(route('petugas.dashboard'));
+        $otherDash->assertOk();
+        $otherDash->assertDontSee('Agenda Khusus Petugas Terpilih');
+        $otherDash->assertDontSee('Briefing Khusus Petugas');
+        $otherDash->assertDontSee('Agenda Umum Tanpa Petugas');
+
+        $otherSchedPage = $this->actingAs($otherOfficer)->get(route('petugas.schedules.index'));
+        $otherSchedPage->assertOk();
+        $otherSchedPage->assertDontSee('Agenda Khusus Petugas Terpilih');
+        $otherSchedPage->assertDontSee('Briefing Khusus Petugas');
+        $otherSchedPage->assertDontSee('Agenda Umum Tanpa Petugas');
     }
 
     public function test_show_assignment_renders_cleanly_even_if_assigned_officer_user_is_soft_deleted(): void

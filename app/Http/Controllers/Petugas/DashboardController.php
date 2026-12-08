@@ -98,11 +98,8 @@ class DashboardController extends Controller
         $reportsRevision = OfficerReport::where('user_id', $user->id)->where('status', 'revision_needed')->count();
         $reportsApproved = OfficerReport::where('user_id', $user->id)->where('status', 'approved')->count();
 
-        // 5. Nearest Schedules
-        $upcomingSchedules = Schedule::where(function ($q) use ($user) {
-                $q->where('officer_id', $user->id)
-                  ->orWhereNull('officer_id');
-            })
+        // 5. Nearest Schedules (only schedules where this officer is assigned)
+        $upcomingSchedules = Schedule::forAssignedOfficer((int) $user->id)
             ->where('end_time', '>=', now())
             ->orderBy('start_time', 'asc')
             ->take(5)

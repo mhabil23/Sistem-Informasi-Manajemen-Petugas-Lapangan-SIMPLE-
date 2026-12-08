@@ -65,6 +65,27 @@ class BerandaMenuController extends Controller
             ->with('success', "Seluruh Menu Beranda Petugas berhasil {$stateText}.");
     }
 
+    public function toggleTugasButtons(Request $request)
+    {
+        $nextState = $request->has('enabled')
+            ? $request->boolean('enabled')
+            : !$this->visibilityService->isTugasActionButtonsEnabled();
+
+        $this->visibilityService->setTugasActionButtonsEnabled($nextState);
+        $stateText = $nextState ? 'ditampilkan' : 'disembunyikan';
+
+        if (class_exists(ActivityLog::class)) {
+            ActivityLog::log(
+                'toggle_status',
+                'beranda_menus',
+                "Tombol aksi Menu Tugas Petugas (Input Responden, Buat Tanda Terima Responden, Tulis Laporan Kegiatan) {$stateText} oleh Admin"
+            );
+        }
+
+        return redirect()->back()
+            ->with('success', "Tombol aksi pada Menu Tugas Petugas berhasil {$stateText}.");
+    }
+
     public function updatePeriod(Request $request)
     {
         $menuKey = $request->input('menu_key');

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 // Root redirect
 Route::get('/', function () {
     if (Auth::check()) {
-        return Auth::user()->canAccessMonitoring()
+        return Auth::user()->isAdmin()
             ? redirect()->route('admin.dashboard')
             : redirect()->route('petugas.dashboard');
     }
@@ -116,6 +116,7 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->as('admin.')->group(
     // Kontrol Tampil & Periode Menu Beranda Petugas (Admin)
     Route::get('/beranda-menus', [\App\Http\Controllers\Admin\BerandaMenuController::class, 'index'])->name('beranda-menus.index');
     Route::patch('/beranda-menus/toggle', [\App\Http\Controllers\Admin\BerandaMenuController::class, 'toggle'])->name('beranda-menus.toggle');
+    Route::patch('/beranda-menus/tugas-buttons-toggle', [\App\Http\Controllers\Admin\BerandaMenuController::class, 'toggleTugasButtons'])->name('beranda-menus.tugas-buttons-toggle');
     Route::patch('/beranda-menus/period', [\App\Http\Controllers\Admin\BerandaMenuController::class, 'updatePeriod'])->name('beranda-menus.update-period');
 
     // Aksi Data Responden (CUD Admin)

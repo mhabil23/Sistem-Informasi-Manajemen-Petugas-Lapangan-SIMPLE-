@@ -148,6 +148,18 @@ class BerandaMenuVisibilityService
         return $this->parseDate($this->getSetting($this->settingKey($menuKey, 'end_date')));
     }
 
+    public function isTugasActionButtonsEnabled(): bool
+    {
+        $value = $this->getSetting('tugas_action_buttons_enabled', '0');
+
+        return in_array((string) $value, ['1', 'true', 'on', 'yes'], true);
+    }
+
+    public function setTugasActionButtonsEnabled(bool $enabled): void
+    {
+        $this->putSetting('tugas_action_buttons_enabled', $enabled ? '1' : '0');
+    }
+
     public function setMenuPeriod(string $menuKey, ?string $startDate, ?string $endDate): void
     {
         if (!array_key_exists($menuKey, self::menuDefinitions())) {
@@ -336,6 +348,7 @@ class BerandaMenuVisibilityService
             'status_badge_class' => $summaryBadgeClass,
             'status_description' => $summaryDesc,
             'menus' => $menus,
+            'tugas_action_buttons_enabled' => $this->isTugasActionButtonsEnabled(),
         ];
     }
 

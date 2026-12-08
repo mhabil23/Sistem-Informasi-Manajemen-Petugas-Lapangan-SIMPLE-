@@ -267,5 +267,40 @@
                 </div>
             </form>
         </div>
+
+        <!-- Kontrol Tombol Aksi pada Menu Tugas Petugas -->
+        @php
+            $tugasButtonsOn = (bool) ($berandaState['tugas_action_buttons_enabled'] ?? false);
+        @endphp
+        <div class="p-3 border-top px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #FFFFFF;">
+            <div>
+                <div class="fw-bold text-dark d-flex align-items-center gap-2" style="font-size: 0.82rem;">
+                    <i class="bi bi-ui-checks-grid text-warning"></i>
+                    <span>Tombol Aksi di Menu Tugas Petugas</span>
+                    @if($tugasButtonsOn)
+                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill" style="font-size: 0.68rem;">Ditampilkan</span>
+                    @else
+                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill" style="font-size: 0.68rem;">Nonaktif (Disembunyikan)</span>
+                    @endif
+                </div>
+                <div class="text-muted mt-0.5" style="font-size: 0.72rem;">
+                    Mengatur tampil/tidaknya tombol <strong>Input Responden</strong>, <strong>Buat Tanda Terima Responden</strong>, dan <strong>Tulis Laporan Kegiatan</strong> pada kartu tugas petugas.
+                </div>
+            </div>
+            <form method="POST" action="{{ route('admin.beranda-menus.tugas-buttons-toggle') }}" class="d-inline">
+                @csrf
+                @method('PATCH')
+                <input type="hidden" name="enabled" value="{{ $tugasButtonsOn ? '0' : '1' }}">
+                @if($tugasButtonsOn)
+                    <button type="submit" class="btn btn-sm btn-success rounded-pill px-3 py-1.5 fw-bold shadow-sm d-inline-flex align-items-center justify-content-center gap-1.5 text-nowrap" style="width: 125px; font-size: 0.76rem;" title="Klik untuk menyembunyikan ke-3 tombol aksi di Menu Tugas">
+                        <i class="bi bi-toggle-on fs-6"></i> Menyala
+                    </button>
+                @else
+                    <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1.5 fw-semibold d-inline-flex align-items-center justify-content-center gap-1.5 text-nowrap" style="width: 125px; font-size: 0.76rem; background: #F8FAFC;" title="Klik untuk memunculkan kembali ke-3 tombol aksi di Menu Tugas">
+                        <i class="bi bi-toggle-off fs-6 text-secondary"></i> Nonaktif
+                    </button>
+                @endif
+            </form>
+        </div>
     </div>
 </div>

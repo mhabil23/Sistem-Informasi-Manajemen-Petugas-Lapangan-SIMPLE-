@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
 use App\Services\AssignmentVisibilityService;
+use App\Services\BerandaMenuVisibilityService;
 use App\Services\GoogleSheetService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,6 +31,7 @@ class AssignmentController extends Controller
         $visibilityService = app(AssignmentVisibilityService::class);
         $isAssignmentPortalEnabled = $visibilityService->isGlobalEnabled();
         $assignmentEmptyMessage = $visibilityService->getEmptyMessage();
+        $showTugasActionButtons = app(BerandaMenuVisibilityService::class)->isTugasActionButtonsEnabled();
 
         $visibleBaseQuery = AssignmentOfficer::active()->where('user_id', $userId)
             ->whereHas('assignment', fn($q) => $q->visibleToOfficer());
@@ -51,7 +53,8 @@ class AssignmentController extends Controller
             'completedTasks',
             'pendingTasks',
             'isAssignmentPortalEnabled',
-            'assignmentEmptyMessage'
+            'assignmentEmptyMessage',
+            'showTugasActionButtons'
         ));
     }
 

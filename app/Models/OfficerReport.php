@@ -253,6 +253,24 @@ class OfficerReport extends Model
         return in_array((int) $this->id, self::fallbackNominatifIds(), true);
     }
 
+    public function scopeWhereNominatifMarked($query, bool $marked = true)
+    {
+        if (self::hasNominatifColumns()) {
+            return $marked
+                ? $query->where('is_nominatif', true)
+                : $query->where(function ($q) {
+                    $q->where('is_nominatif', false)->orWhereNull('is_nominatif');
+                });
+        }
+
+        $ids = self::fallbackNominatifIds();
+        if ($marked) {
+            return empty($ids) ? $query->whereRaw('1 = 0') : $query->whereIn('id', $ids);
+        }
+
+        return empty($ids) ? $query : $query->whereNotIn('id', $ids);
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */

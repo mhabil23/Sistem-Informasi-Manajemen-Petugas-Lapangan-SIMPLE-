@@ -52,6 +52,10 @@ class ReportController extends Controller
         $status = $request->input('status', 'all');
         if ($status === 'unsubmitted') {
             $query->whereRaw('1 = 0');
+        } elseif ($status === 'belum_nominatif') {
+            $query->where('status', 'approved')->whereNominatifMarked(false);
+        } elseif ($status === 'sudah_nominatif') {
+            $query->where('status', 'approved')->whereNominatifMarked(true);
         } elseif ($status && $status !== 'all') {
             $query->where('status', $status);
         }

@@ -273,4 +273,34 @@ class PegawaiAndDualRoleTest extends TestCase
         $response->assertSee('blankoPegawaiSelect');
         $response->assertSee('198510292011011001');
     }
+
+    public function test_non_dual_role_pegawai_login_redirects_to_petugas_dashboard_with_petugas_portal_layout(): void
+    {
+        $this->seed(PegawaiSeeder::class);
+
+        $asma = User::where('username', 'asma.rahmani')->firstOrFail();
+        $this->assertSame('pegawai', $asma->role);
+        $this->assertFalse($asma->can_switch_role);
+
+        $loginRes = $this->post(route('login.post'), [
+            'login' => 'asma.rahmani@bps.go.id',
+            'password' => 'bps7408',
+        ]);
+
+        $loginRes->assertRedirect(route('petugas.dashboard'));
+        $this->assertAuthenticatedAs($asma);
+
+        $dashRes = $this->get(route('petugas.dashboard'));
+        $dashRes->assertOk();
+        $dashRes->assertSee('Portal Petugas');
+        $dashRes->assertSee('sp-bottom-nav');
+        $dashRes->assertDontSee('id="sidebar"', false);
+
+        $tugasRes = $this->get(route('petugas.assignments.index'));
+        $tugasRes->assertOk();
+        $tugasRes->assertSee('sp-bottom-nav');
+        $tugasRes->assertSee('Beranda');
+        $tugasRes->assertSee('Tugas');
+        $tugasRes->assertSee('Perjadin');
+    }
 }

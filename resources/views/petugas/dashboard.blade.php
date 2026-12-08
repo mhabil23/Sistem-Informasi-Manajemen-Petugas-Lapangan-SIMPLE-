@@ -508,8 +508,9 @@
 
 
     <!-- ==============================================================
-         2. STATUS PERIODE PENGISIAN SPKRT (Req 4, 5, 6, 8, 10)
+         2. STATUS PERIODE PENGISIAN SPKRT (TAMPIL HANYA SAAT PERIODE AKTIF / TERJADWAL)
          ============================================================== -->
+    @if(isset($currentPeriod) && $currentPeriod && $currentPeriod->is_active && in_array($periodStatus, ['active', 'not_started'], true))
     <div class="mb-4">
         <div class="bento-card p-3.5 border" style="border-radius: 20px; {{ $periodStatus === 'active' ? 'border-color: #86EFAC !important; background: linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%);' : ($periodStatus === 'not_started' ? 'border-color: #FDE68A !important; background: linear-gradient(135deg, #FFFFFF 0%, #FFFBEB 100%);' : 'border-color: #FECACA !important; background: linear-gradient(135deg, #FFFFFF 0%, #FEF2F2 100%);') }}">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -586,6 +587,7 @@
             </div>
         </div>
     </div>
+    @endif
 
     <!-- ==============================================================
          3. MENU AKSI LAPANGAN (DIKONTROL PER MENU OLEH ADMIN / PERIODE)
@@ -731,84 +733,10 @@
     @endif
 
     <!-- ==============================================================
-         5. BOTTOM ROW: KEGIATAN AKTIF (MUNCUL SAAT ADA TUGAS DARI ADMIN) & AGENDA BPS
+         5. BOTTOM ROW: JADWAL & AGENDA BPS
          ============================================================== -->
-    @php
-        $showPenugasanLapangan = isset($activeTasks) && $activeTasks->isNotEmpty();
-        $showJadwalAgenda = true;
-    @endphp
     <div class="row g-4">
-        @if($showPenugasanLapangan)
-        {{-- Penugasan Lapangan Aktif --}}
-        <div class="{{ $showJadwalAgenda ? 'col-lg-7' : 'col-12' }}">
-            <div class="bento-card h-100">
-                <div class="bento-card-header-sm">
-                    <h5 class="bento-card-title-sm">
-                        <i class="bi bi-list-check me-1.5" style="color: var(--bps-orange);"></i> Penugasan Lapangan Anda
-                    </h5>
-                    <div class="d-flex align-items-center gap-3 flex-wrap">
-                        <a href="{{ route('petugas.assignments.index') }}" class="bento-card-link-sm">
-                            Semua Penugasan &rarr;
-                        </a>
-                    </div>
-                </div>
-
-                @if(isset($activeTasks) && $activeTasks->isNotEmpty())
-                    <div class="d-flex flex-column gap-2.5">
-                        @foreach($activeTasks as $task)
-                            <div class="p-3 rounded-4 border d-flex flex-wrap justify-content-between align-items-center gap-2 transition" style="background: rgba(255, 255, 255, 0.72); border-color: var(--period-card-border) !important;">
-                                <div class="d-flex align-items-center gap-3">
-                                    <div class="rounded-3 p-2 text-white text-center" style="background: var(--bps-orange); width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;">
-                                        <i class="bi bi-briefcase-fill"></i>
-                                    </div>
-                                    <div>
-                                        <div class="fw-bold text-dark small">{{ $task->assignment ? $task->assignment->title : 'Tugas #' . $task->id }}</div>
-                                        <div class="text-muted" style="font-size: 0.76rem;">
-                                            <i class="bi bi-geo-alt-fill text-danger me-1"></i> {{ $task->assignment ? $task->assignment->location : 'Kolaka Utara' }}
-                                            @if($task->assignment && $task->assignment->end_date)
-                                                &bull; Batas: {{ $task->assignment->end_date->format('d/m/Y') }}
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="d-flex align-items-center gap-2">
-                                    @if($task->assignment)
-                                        <span class="badge {{ $task->assignment->visibility_status_badge_class }} px-2 py-1" style="font-size: 0.68rem;">
-                                            {{ $task->assignment->visibility_status_label }}
-                                        </span>
-                                    @endif
-                                    <span class="badge {{ $task->status === 'completed' ? 'bg-success' : 'bg-primary-subtle text-primary border border-primary-subtle' }} px-2 py-1" style="font-size: 0.72rem;">
-                                        {{ ucfirst($task->status) }}
-                                    </span>
-                                    <a href="{{ route('petugas.respondents.index') }}" class="btn btn-xs btn-outline-secondary py-1 px-2 rounded-pill" style="font-size: 0.72rem;">
-                                        Sampel &rarr;
-                                    </a>
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                @else
-                    <div class="text-center py-4 text-muted">
-                        <i class="bi {{ isset($isAssignmentPortalEnabled) && !$isAssignmentPortalEnabled ? 'bi-lock-fill text-danger' : 'bi-clipboard2-check text-secondary' }} display-6 mb-2 opacity-50 d-block"></i>
-                        <div class="small fw-semibold text-dark">
-                            {{ $assignmentEmptyMessage ?? 'Belum ada penugasan lapangan yang tersedia saat ini.' }}
-                        </div>
-                        <div class="text-muted mt-1" style="font-size: 0.72rem;">
-                            @if(isset($isAssignmentPortalEnabled) && !$isAssignmentPortalEnabled)
-                                Silakan tunggu konfirmasi dari Administrator untuk membuka akses penugasan lapangan.
-                            @else
-                                Penugasan baru akan tampil otomatis ketika diaktifkan Admin atau periode penugasan sedang berjalan.
-                            @endif
-                        </div>
-                    </div>
-                @endif
-            </div>
-        </div>
-        @endif
-
-        <!-- Kanan: Timeline Jadwal & Agenda Lapangan BPS -->
-        @if($showJadwalAgenda)
-        <div class="{{ $showPenugasanLapangan ? 'col-lg-5' : 'col-12' }}">
+        <div class="col-12">
             <div class="bento-card h-100 d-flex flex-column justify-content-between">
                 <div>
                     <div class="bento-card-header-sm">
@@ -858,7 +786,6 @@
                 </div>
             </div>
         </div>
-        @endif
     </div>
 
 </div>

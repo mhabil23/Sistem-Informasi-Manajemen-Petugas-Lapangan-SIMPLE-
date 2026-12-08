@@ -181,6 +181,14 @@ class SpkrtPeriodTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Survei Pertanian Dashboard Test');
         $response->assertSee('Pengisian SPKRT Dibuka');
+
+        // When period is deactivated by admin, the closed period card must be hidden on dashboard
+        $period->update(['is_active' => false]);
+        $inactiveRes = $this->actingAs($this->petugas)->get(route('petugas.dashboard'));
+        $inactiveRes->assertStatus(200);
+        $inactiveRes->assertDontSee('Survei Pertanian Dashboard Test');
+        $inactiveRes->assertDontSee('Formulir Dikunci');
+        $inactiveRes->assertDontSee('Periode pengisian telah ditutup');
     }
 
     /**

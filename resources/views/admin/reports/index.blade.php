@@ -294,6 +294,8 @@
                 <option value="reviewing" {{ request('status') == 'reviewing' ? 'selected' : '' }}>Dalam Pemeriksaan</option>
                 <option value="revision_needed" {{ request('status') == 'revision_needed' ? 'selected' : '' }}>Perlu Revisi</option>
                 <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui</option>
+                <option value="belum_nominatif" {{ request('status') == 'belum_nominatif' ? 'selected' : '' }}>Belum Nominatif (ACC)</option>
+                <option value="sudah_nominatif" {{ request('status') == 'sudah_nominatif' ? 'selected' : '' }}>Sudah Nominatif (ACC)</option>
                 <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
                 <option value="unsubmitted" {{ request('status') == 'unsubmitted' ? 'selected' : '' }}>Belum Diajukan</option>
             </select>

@@ -27,8 +27,51 @@
     @stack('styles')
 </head>
 <body>
-    <div class="sp-wrapper {{ auth()->user()->isPetugas() ? 'sp-wrapper-petugas' : '' }}">
-        @if(auth()->user()->canAccessMonitoring())
+    @php
+        $isPetugasPortalLayout = auth()->user()->isPetugas() || (auth()->user()->isPegawai() && !request()->routeIs('admin.*'));
+        $petugasNavItems = [];
+        if ($isPetugasPortalLayout) {
+            $hiddenBottomNavMenus = ['BAST', 'Tanda Terima'];
+            $allPetugasNavItems = [
+                [
+                    'label' => 'Beranda',
+                    'url' => route('petugas.dashboard'),
+                    'icon' => 'bi-house-door-fill',
+                    'active' => request()->routeIs('petugas.dashboard'),
+                ],
+                [
+                    'label' => 'Tugas',
+                    'url' => route('petugas.assignments.index'),
+                    'icon' => 'bi-check2-square',
+                    'active' => request()->routeIs('petugas.assignments.*'),
+                ],
+                [
+                    'label' => 'BAST',
+                    'url' => route('petugas.basts.respondents.index'),
+                    'icon' => 'bi-file-earmark-check-fill',
+                    'active' => request()->routeIs('petugas.basts.respondents.*'),
+                ],
+                [
+                    'label' => 'Tanda Terima',
+                    'url' => route('petugas.basts.officers.index'),
+                    'icon' => 'bi-shield-check',
+                    'active' => request()->routeIs('petugas.basts.officers.*'),
+                ],
+                [
+                    'label' => 'Perjadin',
+                    'url' => route('petugas.reports.index'),
+                    'icon' => 'bi-clipboard2-check-fill',
+                    'active' => request()->routeIs('petugas.reports.*'),
+                ],
+            ];
+            $petugasNavItems = array_values(array_filter(
+                $allPetugasNavItems,
+                fn (array $item) => !in_array($item['label'], $hiddenBottomNavMenus, true)
+            ));
+        }
+    @endphp
+    <div class="sp-wrapper {{ $isPetugasPortalLayout ? 'sp-wrapper-petugas' : '' }}">
+        @if(auth()->user()->canAccessMonitoring() && !$isPetugasPortalLayout)
             <!-- Sidebar Backdrop for Mobile -->
             <div class="sp-sidebar-backdrop" id="sidebarBackdrop"></div>
 
@@ -278,10 +321,10 @@
         @endif
 
         <!-- Main Wrapper -->
-        <div class="sp-main {{ auth()->user()->isPetugas() ? 'sp-main-petugas' : '' }}">
+        <div class="sp-main {{ $isPetugasPortalLayout ? 'sp-main-petugas' : '' }}">
             <!-- Top Navbar -->
             <header class="sp-navbar gap-2">
-                @if(auth()->user()->canAccessMonitoring())
+                @if(auth()->user()->canAccessMonitoring() && !$isPetugasPortalLayout)
                     <div class="d-flex align-items-center gap-2 gap-md-3 flex-grow-1" style="min-width: 0;">
                         <button class="sp-nav-toggle flex-shrink-0" id="sidebarToggle" type="button" aria-label="Toggle navigation">
                             <i class="bi bi-list fs-5"></i>
@@ -547,42 +590,15 @@
         </div>
     </div>
 
-    @if(auth()->user()->isPetugas())
-        <!-- Mobile Bottom Navigation for Petugas (HP View - 3 Menu Utama) -->
-        @php
-            $hiddenBottomNavMenus = ['BAST', 'Tanda Terima'];
-        @endphp
+    @if($isPetugasPortalLayout)
+        <!-- Mobile Bottom Navigation for Petugas (HP View) -->
         <nav class="sp-bottom-nav" aria-label="Navigasi Bawah Petugas">
-            @if(!in_array('Beranda', $hiddenBottomNavMenus))
-            <a href="{{ route('petugas.dashboard') }}" class="sp-bottom-nav-item {{ request()->routeIs('petugas.dashboard') ? 'active' : '' }}">
-                <i class="bi bi-house-door-fill"></i>
-                <span>Beranda</span>
-            </a>
-            @endif
-            @if(!in_array('Tugas', $hiddenBottomNavMenus))
-            <a href="{{ route('petugas.assignments.index') }}" class="sp-bottom-nav-item {{ request()->routeIs('petugas.assignments.*') ? 'active' : '' }}">
-                <i class="bi bi-check2-square"></i>
-                <span>Tugas</span>
-            </a>
-            @endif
-            @if(!in_array('BAST', $hiddenBottomNavMenus))
-            <a href="{{ route('petugas.basts.respondents.index') }}" class="sp-bottom-nav-item {{ request()->routeIs('petugas.basts.respondents.*') ? 'active' : '' }}">
-                <i class="bi bi-file-earmark-check-fill"></i>
-                <span>BAST</span>
-            </a>
-            @endif
-            @if(!in_array('Tanda Terima', $hiddenBottomNavMenus))
-            <a href="{{ route('petugas.basts.officers.index') }}" class="sp-bottom-nav-item {{ request()->routeIs('petugas.basts.officers.*') ? 'active' : '' }}">
-                <i class="bi bi-shield-check"></i>
-                <span>Tanda Terima</span>
-            </a>
-            @endif
-            @if(!in_array('Perjadin', $hiddenBottomNavMenus))
-            <a href="{{ route('petugas.reports.index') }}" class="sp-bottom-nav-item {{ request()->routeIs('petugas.reports.*') ? 'active' : '' }}">
-                <i class="bi bi-clipboard2-check-fill"></i>
-                <span>Perjadin</span>
-            </a>
-            @endif
+            @foreach($petugasNavItems as $navItem)
+                <a href="{{ $navItem['url'] }}" class="sp-bottom-nav-item {{ $navItem['active'] ? 'active' : '' }}">
+                    <i class="bi {{ $navItem['icon'] }}"></i>
+                    <span>{{ $navItem['label'] }}</span>
+                </a>
+            @endforeach
         </nav>
     @endif
 

@@ -92,7 +92,7 @@ class AssignmentVisibilityControlTest extends TestCase
         $this->assertFalse($ended->shouldBeShownToOfficer());
     }
 
-    public function test_petugas_dashboard_only_shows_assignments_matching_admin_or_period_rule(): void
+    public function test_petugas_tugas_menu_only_shows_assignments_matching_admin_or_period_rule_while_dashboard_omits_duplicate_list(): void
     {
         $manual = Assignment::create([
             'title' => 'Tugas Aktif Manual Luar Periode',
@@ -132,12 +132,15 @@ class AssignmentVisibilityControlTest extends TestCase
             ]);
         }
 
-        $response = $this->actingAs($this->petugas)->get(route('petugas.dashboard'));
+        $dashResponse = $this->actingAs($this->petugas)->get(route('petugas.dashboard'));
+        $dashResponse->assertStatus(200);
+        $dashResponse->assertDontSee('Penugasan Lapangan Anda');
 
-        $response->assertStatus(200);
-        $response->assertSee('Tugas Aktif Manual Luar Periode');
-        $response->assertSee('Tugas Aktif Periode Ini');
-        $response->assertDontSee('Tugas Tersembunyi Kadaluarsa');
+        $tugasResponse = $this->actingAs($this->petugas)->get(route('petugas.assignments.index'));
+        $tugasResponse->assertStatus(200);
+        $tugasResponse->assertSee('Tugas Aktif Manual Luar Periode');
+        $tugasResponse->assertSee('Tugas Aktif Periode Ini');
+        $tugasResponse->assertDontSee('Tugas Tersembunyi Kadaluarsa');
     }
 
     public function test_global_admin_disable_hides_all_assignments_without_deleting_data(): void
@@ -182,15 +185,19 @@ class AssignmentVisibilityControlTest extends TestCase
         $adminRes->assertStatus(200);
         $adminRes->assertSee('Tugas Sedang Berjalan');
 
-        // Admin re-enables globally -> "Penugasan Lapangan Anda" and assignment reappear on dashboard
+        // Admin re-enables globally -> Tugas menu displays assignment, while dashboard omits duplicate Penugasan Lapangan Anda section
         $this->actingAs($this->admin)->patch(route('admin.assignments.global-toggle'), [
             'enabled' => '1',
         ]);
         $this->assertTrue(Assignment::isGlobalPortalEnabled());
 
         $dashRes2 = $this->actingAs($this->petugas)->get(route('petugas.dashboard'));
-        $dashRes2->assertSee('Penugasan Lapangan Anda');
-        $dashRes2->assertSee('Tugas Sedang Berjalan');
+        $dashRes2->assertStatus(200);
+        $dashRes2->assertDontSee('Penugasan Lapangan Anda');
+
+        $tugasRes2 = $this->actingAs($this->petugas)->get(route('petugas.assignments.index'));
+        $tugasRes2->assertStatus(200);
+        $tugasRes2->assertSee('Tugas Sedang Berjalan');
     }
 
     public function test_petugas_sees_empty_message_when_global_on_but_no_assignments_active(): void

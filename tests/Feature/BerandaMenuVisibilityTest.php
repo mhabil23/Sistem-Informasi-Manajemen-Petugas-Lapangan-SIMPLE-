@@ -268,4 +268,53 @@ class BerandaMenuVisibilityTest extends TestCase
         $response->assertSee('background: #16A34A;', false);
         $response->assertSee('bi-check-circle-fill', false);
     }
+
+    public function test_admin_can_toggle_tugas_action_buttons_visibility(): void
+    {
+        $assignment = \App\Models\Assignment::create([
+            'title' => 'Uji Visibilitas Tombol Tugas',
+            'start_date' => Carbon::today()->subDay(),
+            'end_date' => Carbon::today()->addDays(5),
+            'location' => 'Kec. Wawo',
+            'status' => 'ongoing',
+            'is_enabled_by_admin' => true,
+            'created_by' => $this->admin->id,
+        ]);
+
+        \App\Models\AssignmentOfficer::create([
+            'assignment_id' => $assignment->id,
+            'user_id' => $this->petugas->id,
+            'status' => 'pending',
+        ]);
+
+        // 1. Default OFF: 3 action buttons are hidden in Menu Tugas, Update Progres stays visible
+        $resDefault = $this->actingAs($this->petugas)->get(route('petugas.assignments.index'));
+        $resDefault->assertStatus(200);
+        $resDefault->assertSee('Update Progres');
+        $resDefault->assertDontSee('Input Responden');
+        $resDefault->assertDontSee('Buat Tanda Terima Responden');
+        $resDefault->assertDontSee('Tulis Laporan Kegiatan');
+
+        // 2. Admin toggles ON -> all 3 buttons reappear
+        $this->actingAs($this->admin)
+            ->patch(route('admin.beranda-menus.tugas-buttons-toggle'), ['enabled' => '1'])
+            ->assertRedirect();
+
+        $resEnabled = $this->actingAs($this->petugas)->get(route('petugas.assignments.index'));
+        $resEnabled->assertStatus(200);
+        $resEnabled->assertSee('Input Responden');
+        $resEnabled->assertSee('Buat Tanda Terima Responden');
+        $resEnabled->assertSee('Tulis Laporan Kegiatan');
+
+        // 3. Admin toggles OFF -> hidden again
+        $this->actingAs($this->admin)
+            ->patch(route('admin.beranda-menus.tugas-buttons-toggle'), ['enabled' => '0'])
+            ->assertRedirect();
+
+        $resDisabled = $this->actingAs($this->petugas)->get(route('petugas.assignments.index'));
+        $resDisabled->assertStatus(200);
+        $resDisabled->assertDontSee('Input Responden');
+        $resDisabled->assertDontSee('Buat Tanda Terima Responden');
+        $resDisabled->assertDontSee('Tulis Laporan Kegiatan');
+    }
 }

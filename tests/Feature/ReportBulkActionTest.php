@@ -1118,4 +1118,56 @@ class ReportBulkActionTest extends TestCase
             ->assertSessionHas('success');
         $this->assertFalse($rep1->fresh()->is_nominatif_marked);
     }
+
+    public function test_admin_reports_status_filter_supports_belum_nominatif_and_sudah_nominatif(): void
+    {
+        $officer = User::where('username', 'test_officer_rep')->firstOrFail();
+
+        $approvedNoNom = OfficerReport::create([
+            'report_number' => 'LAP/2026/9301',
+            'user_id' => $officer->id,
+            'officer_name' => $officer->name,
+            'activity_title' => 'Laporan ACC Belum Nominatif',
+            'activity_date' => '2026-12-08',
+            'work_description' => 'Sudah ACC namun belum masuk nominatif.',
+            'status' => 'approved',
+            'is_nominatif' => false,
+        ]);
+
+        $approvedWithNom = OfficerReport::create([
+            'report_number' => 'LAP/2026/9302',
+            'user_id' => $officer->id,
+            'officer_name' => $officer->name,
+            'activity_title' => 'Laporan ACC Sudah Nominatif',
+            'activity_date' => '2026-12-08',
+            'work_description' => 'Sudah ACC dan sudah masuk nominatif.',
+            'status' => 'approved',
+            'is_nominatif' => true,
+        ]);
+
+        $submittedWithNom = OfficerReport::create([
+            'report_number' => 'LAP/2026/9303',
+            'user_id' => $officer->id,
+            'officer_name' => $officer->name,
+            'activity_title' => 'Laporan Diajukan Bertanda Nominatif',
+            'activity_date' => '2026-12-08',
+            'work_description' => 'Belum ACC meski sudah ditandai nominatif.',
+            'status' => 'submitted',
+            'is_nominatif' => true,
+        ]);
+
+        // Filter Belum Nominatif: hanya yang sudah ACC dan belum nominatif
+        $resBelum = $this->actingAs($this->admin)->get(route('admin.reports.index', ['status' => 'belum_nominatif']));
+        $resBelum->assertOk();
+        $resBelum->assertSee('LAP/2026/9301');
+        $resBelum->assertDontSee('LAP/2026/9302');
+        $resBelum->assertDontSee('LAP/2026/9303');
+
+        // Filter Sudah Nominatif: hanya yang sudah ACC dan sudah nominatif
+        $resSudah = $this->actingAs($this->admin)->get(route('admin.reports.index', ['status' => 'sudah_nominatif']));
+        $resSudah->assertOk();
+        $resSudah->assertSee('LAP/2026/9302');
+        $resSudah->assertDontSee('LAP/2026/9301');
+        $resSudah->assertDontSee('LAP/2026/9303');
+    }
 }

@@ -575,6 +575,26 @@ class Schedule extends Model
     }
 
     /**
+     * Batasi jadwal hanya untuk petugas yang benar-benar bertugas/dipilih pada jadwal tersebut.
+     */
+    public function scopeForAssignedOfficer($query, int $userId)
+    {
+        return $query->where(function ($q) use ($userId) {
+            $q->whereHas('scheduleOfficers', function ($sq) use ($userId) {
+                $sq->where('user_id', $userId)
+                    ->where('is_active', true);
+            })->orWhere(function ($sq) use ($userId) {
+                $sq->where('officer_id', $userId)
+                    ->where(function ($oq) {
+                        $oq->where('officer_status', 'active')
+                            ->orWhereNull('officer_status');
+                    })
+                    ->whereDoesntHave('scheduleOfficers');
+            });
+        });
+    }
+
+    /**
      * Tentukan status jadwal otomatis berdasarkan WAKTU MULAI dan WAKTU SELESAI.
      */
     public static function resolveStatusForDates(mixed $startTime, mixed $endTime = null, ?string $currentStatus = null): string

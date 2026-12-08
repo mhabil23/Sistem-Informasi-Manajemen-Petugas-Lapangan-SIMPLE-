@@ -259,6 +259,7 @@
                     </div>
                 @endif
 
+                @if($showTugasActionButtons ?? false)
                 <div class="d-flex flex-wrap gap-2 pt-2 border-top">
                     <a href="{{ route('petugas.respondents.index') }}" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1.5" style="font-size: 0.78rem;">
                         <i class="bi bi-person-plus"></i> Input Responden
@@ -270,6 +271,7 @@
                         <i class="bi bi-clipboard2-check"></i> Tulis Laporan Kegiatan
                     </a>
                 </div>
+                @endif
             </div>
         </div>
     @empty

@@ -13,13 +13,7 @@ class ScheduleController extends Controller
     {
         $userId = Auth::id();
 
-        $baseQuery = Schedule::where(function ($q) use ($userId) {
-            $q->where('officer_id', $userId)
-              ->orWhereNull('officer_id')
-              ->orWhereHas('scheduleOfficers', function ($sq) use ($userId) {
-                  $sq->where('user_id', $userId);
-              });
-        });
+        $baseQuery = Schedule::forAssignedOfficer((int) $userId);
 
         $schedules = (clone $baseQuery)
             ->with(['assignment.assignmentOfficers', 'scheduleOfficers', 'reports'])
