@@ -676,10 +676,10 @@ class SimpleExcelParser
             }
 
             // Extract Position / Jabatan
-            $position = 'Mitra Pendataan';
+            $position = '';
             if (isset($matchedMap['position']) && isset($row[$matchedMap['position']])) {
                 $pos = trim((string) $row[$matchedMap['position']]);
-                if (!empty($pos)) {
+                if ($pos !== '' && $pos !== '-') {
                     $position = $pos;
                 }
             }

@@ -228,6 +228,7 @@ class ScheduleController extends Controller
             'sk_date' => ['nullable', 'date'],
             'sk_subject' => ['nullable', 'string', 'max:1000'],
             'sk_document_link' => ['nullable', 'string', 'max:500'],
+            'kode_MAK' => ['nullable', 'string', 'max:100'],
         ], [
             'title.required' => 'Judul jadwal kegiatan wajib diisi.',
             'start_time.required' => 'Waktu mulai kegiatan wajib diisi.',
@@ -323,6 +324,9 @@ class ScheduleController extends Controller
             : null;
         $validated['sk_document_link'] = isset($validated['sk_document_link']) && trim((string) $validated['sk_document_link']) !== ''
             ? trim((string) $validated['sk_document_link'])
+            : null;
+        $validated['kode_MAK'] = isset($validated['kode_MAK']) && trim((string) $validated['kode_MAK']) !== ''
+            ? trim((string) $validated['kode_MAK'])
             : null;
 
         $schedule = Schedule::create($validated);
@@ -425,6 +429,7 @@ class ScheduleController extends Controller
             'sk_date' => ['nullable', 'date'],
             'sk_subject' => ['nullable', 'string', 'max:1000'],
             'sk_document_link' => ['nullable', 'string', 'max:500'],
+            'kode_MAK' => ['nullable', 'string', 'max:100'],
         ], [
             'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
             'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
@@ -487,6 +492,11 @@ class ScheduleController extends Controller
         if (array_key_exists('sk_document_link', $validated)) {
             $validated['sk_document_link'] = trim((string) ($validated['sk_document_link'] ?? '')) !== ''
                 ? trim((string) $validated['sk_document_link'])
+                : null;
+        }
+        if (array_key_exists('kode_MAK', $validated)) {
+            $validated['kode_MAK'] = trim((string) ($validated['kode_MAK'] ?? '')) !== ''
+                ? trim((string) $validated['kode_MAK'])
                 : null;
         }
 
@@ -881,6 +891,10 @@ class ScheduleController extends Controller
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
             'destination_location' => ['nullable', 'string', 'max:255'],
+            'st_number' => ['nullable', 'string', 'max:150'],
+            'st_date' => ['nullable', 'date'],
+            'st_subject' => ['nullable', 'string', 'max:1000'],
+            'st_document_link' => ['nullable', 'string', 'max:500'],
             'sk_number' => ['nullable', 'string', 'max:150'],
             'sk_date' => ['nullable', 'date'],
             'sk_subject' => ['nullable', 'string', 'max:1000'],
@@ -906,24 +920,44 @@ class ScheduleController extends Controller
             'destination_location' => isset($validated['destination_location']) && trim((string) $validated['destination_location']) !== ''
                 ? trim((string) $validated['destination_location'])
                 : null,
-            'sk_number' => isset($validated['sk_number']) && trim((string) $validated['sk_number']) !== ''
-                ? trim((string) $validated['sk_number'])
+            'st_number' => isset($validated['st_number']) && trim((string) $validated['st_number']) !== ''
+                ? trim((string) $validated['st_number'])
                 : null,
-            'sk_date' => !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null,
-            'sk_subject' => isset($validated['sk_subject']) && trim((string) $validated['sk_subject']) !== ''
-                ? trim((string) $validated['sk_subject'])
+            'st_date' => !empty($validated['st_date']) ? Carbon::parse($validated['st_date'])->toDateString() : null,
+            'st_subject' => isset($validated['st_subject']) && trim((string) $validated['st_subject']) !== ''
+                ? trim((string) $validated['st_subject'])
                 : null,
-            'sk_document_link' => isset($validated['sk_document_link']) && trim((string) $validated['sk_document_link']) !== ''
-                ? trim((string) $validated['sk_document_link'])
+            'st_document_link' => isset($validated['st_document_link']) && trim((string) $validated['st_document_link']) !== ''
+                ? trim((string) $validated['st_document_link'])
                 : null,
             'is_active' => $request->has('is_active') ? (bool) $request->input('is_active') : $scheduleOfficer->is_active,
         ];
+
+        if ($request->exists('sk_number')) {
+            $updateData['sk_number'] = isset($validated['sk_number']) && trim((string) $validated['sk_number']) !== ''
+                ? trim((string) $validated['sk_number'])
+                : null;
+        }
+        if ($request->exists('sk_date')) {
+            $updateData['sk_date'] = !empty($validated['sk_date']) ? Carbon::parse($validated['sk_date'])->toDateString() : null;
+        }
+        if ($request->exists('sk_subject')) {
+            $updateData['sk_subject'] = isset($validated['sk_subject']) && trim((string) $validated['sk_subject']) !== ''
+                ? trim((string) $validated['sk_subject'])
+                : null;
+        }
+        if ($request->exists('sk_document_link')) {
+            $updateData['sk_document_link'] = isset($validated['sk_document_link']) && trim((string) $validated['sk_document_link']) !== ''
+                ? trim((string) $validated['sk_document_link'])
+                : null;
+        }
 
         if ($request->exists('notes')) {
             $updateData['notes'] = $validated['notes'];
         }
 
         $scheduleOfficer->update($updateData);
+        $this->syncScheduleOfficerStToReports($schedule, (int) $scheduleOfficer->user_id);
 
         $officerName = $scheduleOfficer->user?->name ?? 'Petugas';
         $statusMsg = $scheduleOfficer->isZeroQuota()
@@ -1017,6 +1051,8 @@ class ScheduleController extends Controller
             return $newSchedule;
         });
 
+        $this->syncScheduleOfficerStToReports($schedule);
+
         ActivityLog::log(
             'create',
             'schedules',
@@ -1042,7 +1078,11 @@ class ScheduleController extends Controller
     {
         $title = $schedule->title;
         $id = $schedule->id;
-        $schedule->delete();
+
+        DB::transaction(function () use ($schedule) {
+            $schedule->scheduleOfficers()->delete();
+            $schedule->forceDelete();
+        });
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->delete('schedules', $id, true);
@@ -1051,18 +1091,68 @@ class ScheduleController extends Controller
         ActivityLog::log(
             'delete',
             'schedules',
-            "Menghapus jadwal kegiatan: {$title}."
+            "Menghapus permanen jadwal kegiatan: {$title}."
         );
 
-        return back()->with('success', "Jadwal '{$title}' berhasil dihapus.");
+        return back()->with('success', "Jadwal '{$title}' berhasil dihapus permanen.");
     }
 
     /**
      * Export Excel (.xlsx) Daftar Petugas & Alokasi Jatah Lapangan pada Jadwal tertentu.
      */
+    protected function syncScheduleOfficerStToReports(Schedule $schedule, ?int $onlyUserId = null): void
+    {
+        $schedule->load('scheduleOfficers');
+
+        $reportsQuery = OfficerReport::where('schedule_id', $schedule->id)->orderBy('id');
+        if ($onlyUserId !== null) {
+            $reportsQuery->where('user_id', $onlyUserId);
+        }
+
+        $reportsByUser = $reportsQuery->get()->groupBy('user_id');
+        foreach ($reportsByUser as $userId => $userReports) {
+            $slots = $schedule->scheduleOfficers
+                ->where('user_id', (int) $userId)
+                ->where('is_active', true)
+                ->filter(fn (ScheduleOfficer $row) => (int) ($row->perjadin_quota ?? 0) > 0)
+                ->sortBy(fn (ScheduleOfficer $row) => sprintf(
+                    '%s_%010d',
+                    $row->execution_date ? $row->execution_date->format('Y-m-d') : '9999-12-31',
+                    (int) $row->id
+                ))
+                ->values();
+
+            if ($slots->isEmpty()) {
+                $slots = $schedule->scheduleOfficers->where('user_id', (int) $userId)->sortBy('id')->values();
+            }
+            if ($slots->isEmpty()) {
+                continue;
+            }
+
+            foreach ($userReports->values() as $idx => $rep) {
+                /** @var ScheduleOfficer $slot */
+                $slot = $slots->get(min($idx, $slots->count() - 1));
+                $slotStNum = trim((string) ($slot->st_number ?? ''));
+                $slotStDate = $slot->st_date?->format('Y-m-d');
+
+                if ($slotStNum === '' && $slotStDate === null) {
+                    continue;
+                }
+
+                $newNum = $slotStNum !== '' ? $slotStNum : ($rep->st_number ?: '');
+                $newDate = $slotStDate ?? ($rep->st_date?->format('Y-m-d') ?? $rep->activity_date?->format('Y-m-d'));
+                $rep->update([
+                    'st_number' => $newNum !== '' ? $newNum : null,
+                    'st_date' => $newDate,
+                    'basis_st' => OfficerReport::formatBasisSt($newNum, $newDate),
+                ]);
+            }
+        }
+    }
+
     public function exportOfficers(Schedule $schedule)
     {
-        $schedule->load(['scheduleOfficers.user', 'assignment.assignmentOfficers']);
+        $schedule->load(['scheduleOfficers.user', 'assignment.assignmentOfficers.user']);
 
         $orderedOfficers = $schedule->scheduleOfficers
             ->groupBy('user_id')
@@ -1078,7 +1168,7 @@ class ScheduleController extends Controller
             'NIP / ID',
             'Status Keanggotaan',
             'Role',
-            'Alokasi',
+            'Wilayah Asal',
             'Tgl Pelaksanaan Lapangan',
             'Jumlah Sampel',
             'Satuan Sampel (1 bila rumah tangga; 2 = usaha; 3 = keluarga; 4 = sensus; 5 = blok sensus; 6 = SLS; 7 = Responden)',
@@ -1090,7 +1180,7 @@ class ScheduleController extends Controller
             'Nomor Surat Tugas',
             'Tanggal Surat Tugas',
             'Perihal Surat Tugas',
-            'Link Dokumen SK',
+            'Link Dokumen Surat Tugas',
         ];
 
         $rows = [];
@@ -1099,10 +1189,11 @@ class ScheduleController extends Controller
             $allocNumber = $userRunning[$officer->user_id];
             $hasDuplicates = ($userTotals[$officer->user_id] ?? 1) > 1;
 
-            $assignmentOfficer = $schedule->assignment
-                ? $schedule->assignment->assignmentOfficers->firstWhere('user_id', $officer->user_id)
-                : null;
+            $assignmentOfficer = $officer->resolveMatchingAssignmentOfficer($schedule);
             $roleCode = strtoupper($assignmentOfficer->activity_role ?? ($officer->activity_role ?: ($officer->user->field_role ?? 'PPL')));
+            $originLoc = $schedule->isDynamicOriginLocation()
+                ? (trim((string) ($assignmentOfficer?->resolved_origin_location ?? '')) ?: $schedule->resolveOfficerOriginLocation((int) $officer->user_id, $officer))
+                : (trim((string) ($schedule->origin_location ?: Schedule::ORIGIN_KANTOR_BPS)));
             $unitDisplay = strtoupper($officer->perjadin_unit ?? 'OK');
             $translokAmt = $officer->resolvedTransportCost($schedule);
             $dailyAmt = $officer->resolvedDailyAllowance($schedule);
@@ -1114,7 +1205,7 @@ class ScheduleController extends Controller
                 $officer->user?->nip ?: ($officer->user?->nik ?: ($officer->user?->username ?: '-')),
                 $officer->isOrganik() ? 'Organik' : 'Mitra',
                 $roleCode,
-                $hasDuplicates ? 'Perjadin #' . $allocNumber : 'Utama',
+                $originLoc !== '' ? $originLoc : '-',
                 $officer->execution_date ? $officer->execution_date->format('Y-m-d') : '-',
                 (int) ($officer->sample_quota ?? 0),
                 (string) Schedule::sampleUnitToExcelCode($officer->sample_unit ?? 'Rumah Tangga'),
@@ -1123,14 +1214,14 @@ class ScheduleController extends Controller
                 $translokAmt !== null ? (string) $translokAmt : '-',
                 ($unitDisplay === Schedule::UNIT_OP && $dailyAmt !== null) ? (string) $dailyAmt : '-',
                 $destLoc !== '' ? $destLoc : '-',
-                $officer->sk_number ?: '-',
-                $officer->sk_date ? $officer->sk_date->format('Y-m-d') : '-',
-                $officer->sk_subject ?: '-',
-                $officer->sk_document_link ?: '-',
+                $officer->st_number ?: '-',
+                $officer->st_date ? $officer->st_date->format('Y-m-d') : '-',
+                $officer->st_subject ?: '-',
+                $officer->st_document_link ?: '-',
             ];
         }
 
-        $colWidths = [6, 32, 22, 18, 18, 14, 22, 15, 38, 16, 32, 20, 20, 28, 24, 15, 34, 38];
+        $colWidths = [6, 32, 22, 18, 18, 28, 22, 15, 38, 16, 32, 20, 20, 28, 24, 15, 34, 38];
         $tmpPath = tempnam(sys_get_temp_dir(), 'exp_sched_officers_') . '.xlsx';
         $this->createCleanXlsxTemplate($tmpPath, $headersList, $rows, 'Daftar Petugas', $colWidths);
 
@@ -1253,16 +1344,22 @@ class ScheduleController extends Controller
                     'transport_cost' => $row['transport_cost'],
                     'daily_allowance' => $row['daily_allowance'],
                     'destination_location' => $row['destination_location'],
-                    'sk_number' => $row['sk_number'],
-                    'sk_date' => $row['sk_date'],
-                    'sk_subject' => $row['sk_subject'],
-                    'sk_document_link' => $row['sk_document_link'],
+                    'st_number' => $row['st_number'],
+                    'st_date' => $row['st_date'],
+                    'st_subject' => $row['st_subject'],
+                    'st_document_link' => $row['st_document_link'],
+                    'sk_number' => $row['sk_number'] ?? $schedule->sk_number,
+                    'sk_date' => $row['sk_date'] ?? $schedule->sk_date?->format('Y-m-d'),
+                    'sk_subject' => $row['sk_subject'] ?? $schedule->sk_subject,
+                    'sk_document_link' => $row['sk_document_link'] ?? $schedule->sk_document_link,
                     'is_active' => true,
                     'notes' => $preservedNote,
                 ]);
                 $importedCount++;
             }
         });
+
+        $this->syncScheduleOfficerStToReports($schedule);
 
         ActivityLog::log(
             'update',
@@ -1444,7 +1541,8 @@ class ScheduleController extends Controller
 
         DB::transaction(function () use ($normalized, $importMode, &$createdCount) {
             if ($importMode === 'replace') {
-                Schedule::query()->delete();
+                ScheduleOfficer::query()->delete();
+                Schedule::withTrashed()->forceDelete();
             }
 
             foreach ($normalized as $item) {
@@ -1663,11 +1761,12 @@ class ScheduleController extends Controller
 
     protected function normalizeScheduleOfficerRows(array $rawRows, Schedule $schedule): array
     {
-        $schedule->loadMissing('assignment.assignmentOfficers');
+        $schedule->loadMissing('assignment.assignmentOfficers.user');
         $users = User::orderBy('name')->get();
-        $assignmentOfficersByUser = $schedule->assignment
-            ? $schedule->assignment->assignmentOfficers->keyBy('user_id')
+        $assignmentOfficers = $schedule->assignment
+            ? $schedule->assignment->assignmentOfficers
             : collect();
+        $assignmentUserIds = $assignmentOfficers->pluck('user_id')->map(fn ($id) => (int) $id)->all();
 
         $cleanDash = static function (?string $val): ?string {
             if ($val === null) {
@@ -1690,7 +1789,7 @@ class ScheduleController extends Controller
                 continue;
             }
 
-            $matchedUser = $this->matchOfficerFromExcelRow($users, $nipId, $name);
+            $matchedUser = $this->matchOfficerFromExcelRow($users, $nipId, $name, $assignmentUserIds);
             $displayLabel = $name ?? $nipId ?? '-';
 
             if ($matchedUser) {
@@ -1710,7 +1809,11 @@ class ScheduleController extends Controller
                 $memberType = 'mitra';
             }
 
-            $asgnOfficer = $matchedUser ? $assignmentOfficersByUser->get($matchedUser->id) : null;
+            $asgnOfficer = $matchedUser
+                ? (new ScheduleOfficer(['user_id' => $matchedUser->id]))
+                    ->setRelation('user', $matchedUser)
+                    ->resolveMatchingAssignmentOfficer($schedule)
+                : null;
             $roleVal = $cleanDash($this->findColValue($row, ['role', 'peran', 'activityrole']));
             $activityRole = $roleVal !== null
                 ? strtoupper($roleVal)
@@ -1739,10 +1842,14 @@ class ScheduleController extends Controller
 
             $execDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tglpelaksanaanlapangan', 'tanggalpelaksanaanlapangan', 'tgllapangan', 'tanggallapangan', 'executiondate'])));
             $destLoc = $cleanDash($this->findColValue($row, ['lokasitujuanperjalanan', 'lokasitujuan', 'tujuanperjalanan', 'destinationlocation', 'wilayahtugas']));
-            $skNumber = $cleanDash($this->findColValue($row, ['nomorsurattugas', 'nosurattugas', 'nomorsk', 'nosk', 'sknumber']));
-            $skDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsurattugas', 'tglsurattugas', 'tanggalsk', 'tglsk', 'skdate'])));
-            $skSubject = $cleanDash($this->findColValue($row, ['perihalsurattugas', 'prihalsurattugas', 'perihalsk', 'prihalsk', 'perihal', 'sksubject']));
-            $skLink = $cleanDash($this->findColValue($row, ['linkdokumensurattugas', 'linksurattugas', 'linkdokumensk', 'linksk', 'dokumensk', 'skdocumentlink']));
+            $stNumber = $cleanDash($this->findColValue($row, ['nomorsurattugas', 'nosurattugas', 'stnumber', 'nomorst', 'nost']));
+            $stDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsurattugas', 'tglsurattugas', 'stdate', 'tanggalst', 'tglst'])));
+            $stSubject = $cleanDash($this->findColValue($row, ['perihalsurattugas', 'prihalsurattugas', 'stsubject', 'perihalst', 'prihalst', 'perihal']));
+            $stLink = $cleanDash($this->findColValue($row, ['linkdokumensurattugas', 'linksurattugas', 'stdocumentlink', 'linkst']));
+            $skNumber = $cleanDash($this->findColValue($row, ['nomorsk', 'nosk', 'sknumber', 'nomorsuratkeputusan', 'nosuratkeputusan']));
+            $skDate = $this->parseExcelDateOnly($cleanDash($this->findColValue($row, ['tanggalsk', 'tglsk', 'skdate', 'tanggalsuratkeputusan', 'tglsuratkeputusan'])));
+            $skSubject = $cleanDash($this->findColValue($row, ['perihalsk', 'prihalsk', 'sksubject', 'perihalsuratkeputusan', 'prihalsuratkeputusan']));
+            $skLink = $cleanDash($this->findColValue($row, ['linkdokumensk', 'linksk', 'dokumensk', 'skdocumentlink', 'linksuratkeputusan']));
 
             $normalized[] = [
                 'no' => count($normalized) + 1,
@@ -1762,6 +1869,10 @@ class ScheduleController extends Controller
                 'transport_cost' => $costs['transport_cost'],
                 'daily_allowance' => $costs['daily_allowance'],
                 'destination_location' => $destLoc,
+                'st_number' => $stNumber,
+                'st_date' => $stDate,
+                'st_subject' => $stSubject,
+                'st_document_link' => $stLink,
                 'sk_number' => $skNumber,
                 'sk_date' => $skDate,
                 'sk_subject' => $skSubject,
@@ -1777,14 +1888,19 @@ class ScheduleController extends Controller
         ];
     }
 
-    protected function matchOfficerFromExcelRow($users, ?string $nipId, ?string $name): ?User
+    protected function matchOfficerFromExcelRow($users, ?string $nipId, ?string $name, array $priorityUserIds = []): ?User
     {
+        $normalizeCode = static fn (?string $val): string => preg_replace('/\s+/', '', mb_strtolower(trim((string) $val))) ?? '';
+
         if ($nipId !== null) {
-            $idLower = mb_strtolower($nipId);
-            $byId = $users->first(function (User $u) use ($idLower) {
-                $uNik = mb_strtolower(trim((string) ($u->nik ?? '')));
+            $idNormalized = $normalizeCode($nipId);
+            $byId = $users->first(function (User $u) use ($idNormalized, $normalizeCode) {
+                $uNik = $normalizeCode($u->nik ?? ($u->getAttribute('nip') ?? null));
+                $uSobat = $normalizeCode($u->sobat_id ?? null);
                 $uUser = mb_strtolower(trim((string) ($u->username ?? '')));
-                return ($uNik !== '' && $uNik === $idLower) || ($uUser !== '' && $uUser === $idLower);
+                return ($uNik !== '' && $uNik === $idNormalized)
+                    || ($uSobat !== '' && $uSobat === $idNormalized)
+                    || ($uUser !== '' && $uUser === $idNormalized);
             });
             if ($byId) {
                 return $byId;
@@ -1794,9 +1910,23 @@ class ScheduleController extends Controller
         if ($name !== null) {
             $normalizeName = static fn (string $s): string => mb_strtolower(trim(preg_replace('/\s+/', ' ', $s) ?? $s));
             $targetName = $normalizeName($name);
-            $byName = $users->first(fn (User $u) => $normalizeName((string) $u->name) === $targetName);
-            if ($byName) {
-                return $byName;
+            $nameMatches = $users->filter(fn (User $u) => $normalizeName((string) $u->name) === $targetName);
+
+            // Jika NIP/ID diisi namun tidak cocok, jangan menebak petugas lain yang sudah memiliki NIK/NIP berbeda
+            if ($nipId !== null) {
+                $nameMatches = $nameMatches->filter(function (User $u) use ($normalizeCode) {
+                    return $normalizeCode($u->nik ?? ($u->getAttribute('nip') ?? null)) === '';
+                });
+            }
+
+            if ($nameMatches->isNotEmpty()) {
+                if (!empty($priorityUserIds)) {
+                    $preferred = $nameMatches->first(fn (User $u) => in_array((int) $u->id, $priorityUserIds, true));
+                    if ($preferred) {
+                        return $preferred;
+                    }
+                }
+                return $nameMatches->first();
             }
         }
 

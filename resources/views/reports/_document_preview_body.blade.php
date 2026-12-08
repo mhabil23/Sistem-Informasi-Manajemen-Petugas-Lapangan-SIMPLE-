@@ -207,13 +207,279 @@
                     </div>
                 </div>
 
+                <!-- Simulation of Document 3: Rincian Biaya Perjalanan Dinas -->
+                <div id="det_rb_paper" class="bg-white preview-a4-sheet rounded shadow-sm border mx-auto mb-4" style="font-size: 9.5pt;">
+                    <div class="text-center mb-3">
+                        <h6 class="fw-bold mb-0 text-dark text-uppercase" style="font-size: 11pt;">RINCIAN BIAYA PERJALANAN DINAS</h6>
+                    </div>
+
+                    <table class="table table-borderless table-sm mb-2" style="font-size: 9.5pt; width: auto;">
+                        <tr>
+                            <td style="width: 170px; padding: 1.5px 0;">Nomor Surat Tugas</td>
+                            <td style="width: 15px; padding: 1.5px 0;">:</td>
+                            <td id="rb_st_number" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Tanggal</td>
+                            <td style="padding: 1.5px 0;">:</td>
+                            <td id="rb_st_date" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Nama yang bertugas</td>
+                            <td style="padding: 1.5px 0;">:</td>
+                            <td class="fw-semibold text-dark" id="rb_officer_name" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Golongan / Pangkat</td>
+                            <td style="padding: 1.5px 0;">:</td>
+                            <td id="rb_rank_position" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Tempat tugas</td>
+                            <td style="padding: 1.5px 0;">:</td>
+                            <td id="rb_destination" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Lamanya tugas</td>
+                            <td style="padding: 1.5px 0;">:</td>
+                            <td id="rb_duration" style="padding: 1.5px 0;">-</td>
+                        </tr>
+                    </table>
+
+                    <div class="table-responsive mb-2">
+                        <table class="table table-bordered border-dark table-sm mb-0" style="font-size: 9.5pt; border-color: #000 !important; table-layout: fixed; width: 100%;">
+                            <colgroup>
+                                <col style="width: 7%;">
+                                <col style="width: 53%;">
+                                <col style="width: 20%;">
+                                <col style="width: 20%;">
+                            </colgroup>
+                            <thead class="text-center align-middle" style="border-color: #000;">
+                                <tr>
+                                    <th style="border-color: #000;">No.</th>
+                                    <th style="border-color: #000;">PERINCIAN BIAYA</th>
+                                    <th style="border-color: #000;">JUMLAH (Rp)</th>
+                                    <th style="border-color: #000;">KETERANGAN</th>
+                                </tr>
+                                <tr>
+                                    <td style="font-size: 9pt; border-color: #000; padding: 2px;">(1)</td>
+                                    <td style="font-size: 9pt; border-color: #000; padding: 2px;">(2)</td>
+                                    <td style="font-size: 9pt; border-color: #000; padding: 2px;">(3)</td>
+                                    <td style="font-size: 9pt; border-color: #000; padding: 2px;">(4)</td>
+                                </tr>
+                            </thead>
+                            <tbody style="border-color: #000;">
+                                <tr>
+                                    <td class="text-center" style="border-color: #000;">1</td>
+                                    <td style="border-color: #000;">Biaya Transport (P.P.)</td>
+                                    <td class="text-end" id="rb_transport_amt" style="border-color: #000;">-</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-center" style="border-color: #000;">2</td>
+                                    <td id="rb_daily_label" style="border-color: #000;">Uang Harian</td>
+                                    <td class="text-end" id="rb_daily_amt" style="border-color: #000;">-</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-center" style="border-color: #000;">3</td>
+                                    <td style="border-color: #000;">Biaya Penginapan</td>
+                                    <td class="text-end" style="border-color: #000;">-</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-center" style="border-color: #000;">4</td>
+                                    <td style="border-color: #000;">Uang Representasi</td>
+                                    <td class="text-end" style="border-color: #000;">-</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td class="text-center" style="border-color: #000;">5</td>
+                                    <td style="border-color: #000;">Pengeluaran Riil (Rincian terlampir)</td>
+                                    <td class="text-end" style="border-color: #000;">-</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td style="border-color: #000;"></td>
+                                    <td class="text-end fw-bold" style="border-color: #000;">J U M L A H :</td>
+                                    <td class="text-end fw-bold" id="rb_total_amt" style="border-color: #000;">0</td>
+                                    <td style="border-color: #000;"></td>
+                                </tr>
+                                <tr>
+                                    <td colspan="4" class="fw-bold fst-italic" id="rb_total_terbilang" style="border-color: #000;">Nol Rupiah</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <table class="table table-borderless table-sm mb-0 mt-2" style="font-size: 9.5pt; table-layout: fixed; width: 100%;">
+                        <colgroup>
+                            <col style="width: 7%;">
+                            <col style="width: 53%;">
+                            <col style="width: 40%;">
+                        </colgroup>
+                        <tr>
+                            <td></td>
+                            <td class="align-top" style="padding: 0 6px;">
+                                <div>&nbsp;</div>
+                                <div>Telah dibayar sejumlah</div>
+                                <div id="rb_paid_amt">Rp0</div>
+                                <div class="mt-2">Bendahara Pengeluaran</div>
+                                <div style="height: 48px;"></div>
+                                <div class="fw-bold text-dark" id="rb_treasurer_name">Nasrullah, A.Md.Stat.</div>
+                                <div>NIP. <span id="rb_treasurer_nip">199406092022031007</span></div>
+                            </td>
+                            <td class="align-top" style="padding: 0 6px;">
+                                <div id="rb_signing_place_date">Lasusua, -</div>
+                                <div>Telah menerima jumlah uang sebesar</div>
+                                <div id="rb_received_amt">Rp0</div>
+                                <div class="mt-2">Yang Menerima</div>
+                                <div id="rb_sign_img_container" style="min-height: 48px; display: flex; align-items: center; justify-content: flex-start; margin: 2px 0;"></div>
+                                <div class="fw-bold text-dark" id="rb_sign_name">-</div>
+                                <div id="rb_sign_nip">-</div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="3" style="height: 12px;"></td>
+                        </tr>
+                        <tr>
+                            <td></td>
+                            <td class="align-top" style="padding: 0 6px;">
+                                <div class="text-start fw-bold mb-2" style="font-size: 9.5pt;">PERHITUNGAN SPD RAMPUNG</div>
+                                <table class="table table-borderless table-sm mb-0" style="font-size: 9.5pt; width: 100%;">
+                                    <tr>
+                                        <td style="width: 58%; padding: 1.5px 0;">Ditetapkan sejumlah</td>
+                                        <td style="width: 14px; padding: 1.5px 0;">:</td>
+                                        <td class="text-end" id="rb_rampung_amt" style="padding: 1.5px 0;">Rp 0</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 1.5px 0;">Yang telah dibayar semula</td>
+                                        <td style="padding: 1.5px 0;">:</td>
+                                        <td class="text-end" style="padding: 1.5px 0;">Rp -</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 1.5px 0;">Sisa kurang / lebih</td>
+                                        <td style="padding: 1.5px 0;">:</td>
+                                        <td class="text-end" style="padding: 1.5px 0;">Rp -</td>
+                                    </tr>
+                                </table>
+                            </td>
+                            <td></td>
+                        </tr>
+                        <tr>
+                            <td></td>
+                            <td></td>
+                            <td class="align-top" style="padding: 6px 6px 0 6px;">
+                                <div>Mengetahui/Menyetujui</div>
+                                <div>Pejabat Pembuat Komitmen</div>
+                                <div>BPS Kabupaten Kolaka Utara</div>
+                                <div style="height: 48px;"></div>
+                                <div class="fw-bold text-dark" id="rb_ppk_name">Hidayatullah, S.E.</div>
+                                <div>NIP. <span id="rb_ppk_nip">198510292011011009</span></div>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- Simulation of Document 4: Kuitansi -->
+                <div id="det_kuitansi_paper" class="bg-white preview-a4-sheet rounded shadow-sm border mx-auto mb-4" style="font-size: 9.5pt;">
+                    <div class="border border-dark p-3" style="border-color: #000 !important;">
+                        <table class="table table-borderless table-sm mb-2" style="width: 100%; border-collapse: collapse;">
+                            <tr>
+                                <td rowspan="3" class="fw-bold align-top" style="width: 44%; font-size: 9.5pt; line-height: 1.3; padding: 0 8px 0 0;">
+                                    <div>BADAN PUSAT STATISTIK</div>
+                                    <div>KABUPATEN KOLAKA UTARA</div>
+                                </td>
+                                <td style="width: 16%; font-size: 8.5pt; line-height: 1.3; padding: 0 2px 1px 0; white-space: nowrap;">Kode MAK</td>
+                                <td style="width: 2%; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 0 2px 1px 0;">:</td>
+                                <td id="kui_mak_code" style="width: 38%; font-size: 8.5pt; line-height: 1.3; padding: 0 0 1px 2px; white-space: nowrap;"></td>
+                            </tr>
+                            <tr>
+                                <td style="width: 16%; font-size: 8.5pt; line-height: 1.3; padding: 1px 2px 1px 0; white-space: nowrap;">Bukti Kas No.</td>
+                                <td style="width: 2%; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 1px 2px 1px 0;">:</td>
+                                <td id="kui_cash_voucher" style="width: 38%; font-size: 8.5pt; line-height: 1.3; padding: 1px 0 1px 2px; white-space: nowrap;"></td>
+                            </tr>
+                            <tr>
+                                <td style="width: 16%; font-size: 8.5pt; line-height: 1.3; padding: 1px 2px 0 0; white-space: nowrap;">Tahun Anggaran</td>
+                                <td style="width: 2%; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 1px 2px 0 0;">:</td>
+                                <td id="kui_budget_year" style="width: 38%; font-size: 8.5pt; line-height: 1.3; padding: 1px 0 0 2px; white-space: nowrap;">2026</td>
+                            </tr>
+                        </table>
+
+                        <div class="text-center fw-bold text-uppercase my-3" style="font-size: 11.5pt; letter-spacing: 1px;">KUITANSI</div>
+
+                        <table class="table table-borderless table-sm mb-2" style="font-size: 9.5pt;">
+                            <tr>
+                                <td style="width: 205px; padding: 2.5px 0;">Sudah Terima Dari</td>
+                                <td style="width: 14px; padding: 2.5px 0;">:</td>
+                                <td id="kui_received_from" style="padding: 2.5px 0;">Kuasa Pengguna Anggaran Badan Pusat Statistik Kabupaten Kolaka Utara</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 2.5px 0;">Uang Sebesar</td>
+                                <td style="padding: 2.5px 0;">:</td>
+                                <td class="fw-bold text-dark" id="kui_total_amt" style="padding: 2.5px 0;">Rp. 0</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 2.5px 0;">Untuk Pembayaran</td>
+                                <td style="padding: 2.5px 0;">:</td>
+                                <td id="kui_payment_desc" style="padding: 2.5px 0; text-align: justify;">-</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 2.5px 0;">Berdasarkan Surat Tugas Nomor</td>
+                                <td style="padding: 2.5px 0;">:</td>
+                                <td id="kui_st_number" style="padding: 2.5px 0;">-</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 2.5px 0;">Tanggal</td>
+                                <td style="padding: 2.5px 0;">:</td>
+                                <td id="kui_st_date" style="padding: 2.5px 0;">-</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 2.5px 0;">Untuk Perjalanan Dinas dari</td>
+                                <td style="padding: 2.5px 0;">:</td>
+                                <td id="kui_route_text" style="padding: 2.5px 0;">-</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 6px 0 2px 0;">Terbilang</td>
+                                <td style="padding: 6px 0 2px 0;">:</td>
+                                <td class="fw-bold fst-italic text-dark" id="kui_total_terbilang" style="padding: 6px 0 2px 0;">Nol Rupiah</td>
+                            </tr>
+                        </table>
+
+                        <div class="row" style="font-size: 9pt; margin-top: 4.5rem;">
+                            <div class="col-4">
+                                <div>Dibukukan pada tanggal &hellip;&hellip;&hellip;&hellip;</div>
+                                <div>Bendahara Pengeluaran</div>
+                                <div style="height: 68px;"></div>
+                                <div class="fw-bold text-dark" id="kui_treasurer_name">Nasrullah, A.Md.Stat.</div>
+                                <div>NIP. <span id="kui_treasurer_nip">199406092022031007</span></div>
+                            </div>
+                            <div class="col-4">
+                                <div>an. Kuasa Pengguna Anggaran</div>
+                                <div>Pejabat Pembuat Komitmen</div>
+                                <div>BPS Kabupaten Kolaka Utara</div>
+                                <div style="height: 52px;"></div>
+                                <div class="fw-bold text-dark" id="kui_ppk_name">Hidayatullah, S.E.</div>
+                                <div>NIP. <span id="kui_ppk_nip">198510292011011009</span></div>
+                            </div>
+                            <div class="col-4">
+                                <div id="kui_signing_place_date">Lasusua, -</div>
+                                <div>Yang Menerima,</div>
+                                <div id="kui_sign_img_container" style="min-height: 68px; display: flex; align-items: center; justify-content: flex-start;"></div>
+                                <div class="fw-bold text-dark" id="kui_sign_name">-</div>
+                                <div id="kui_sign_nip">-</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Simulation of Surat Pernyataan Paper -->
                 <div id="det_vehicle_stmt_paper" class="bg-white preview-a4-sheet rounded shadow-sm border mx-auto d-none">
                     @include('reports._kop_surat')
 
                     <div class="text-center my-3">
                         <h6 class="fw-bold mb-0" style="font-size: 11pt;">SURAT PERNYATAAN</h6>
-                        <h6 class="fw-bold text-decoration-underline mb-0" style="font-size: 11pt;">TIDAK MENGGUNAKAN KENDARAAN DINAS</h6>
+                        <h6 class="fw-bold mb-0" style="font-size: 11pt;">TIDAK MENGGUNAKAN KENDARAAN DINAS</h6>
                     </div>
 
                     <div class="mb-2" style="font-size: 10.5pt;">Yang bertanda tangan di bawah ini:</div>

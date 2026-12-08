@@ -164,7 +164,7 @@ class UserController extends Controller
             'district' => ($cleanDistrict !== '' && strtolower($cleanDistrict) !== 'match') ? $cleanDistrict : null,
             'village' => !empty($validated['village']) ? trim((string) $validated['village']) : null,
             'rank' => $validated['rank'] ?? null,
-            'position' => $validated['position'] ?? null,
+            'position' => User::normalizePosition($validated['position'] ?? null, $validated['role']),
             'password' => Hash::make($validated['password']),
             'role' => $validated['role'],
             'status' => $validated['status'],
@@ -262,7 +262,7 @@ class UserController extends Controller
             'phone' => $validated['phone'] ?? null,
             'nik' => $validated['nik'] ?? null,
             'rank' => $validated['rank'] ?? null,
-            'position' => $validated['position'] ?? null,
+            'position' => User::normalizePosition($validated['position'] ?? null, $validated['role']),
             'role' => $validated['role'],
             'status' => $validated['status'],
         ];
@@ -745,7 +745,7 @@ class UserController extends Controller
                 'gender' => $row['gender'] ?: '',
                 'birth_info' => $row['birth_info'] ?: '',
                 'education' => $row['education'] ?: '',
-                'position' => $row['position'] ?: 'Mitra Pendataan',
+                'position' => User::normalizePosition($row['position'] ?? null, $matchedUser?->role ?? 'petugas') ?: ($matchedUser ? $matchedUser->resolved_position : User::DEFAULT_MITRA_POSITION),
                 'rank' => $row['rank'] ?? '',
                 'is_existing' => $isExisting,
                 'existing_id' => $matchedUser?->id,
@@ -826,7 +826,8 @@ class UserController extends Controller
                 $gender = $row['gender'] ?: null;
                 $birthInfo = $row['birth_info'] ?: null;
                 $education = $row['education'] ?: null;
-                $position = $row['position'] ?: 'Mitra Pendataan';
+                $rawPos = trim((string) ($row['position'] ?? ''));
+                $position = ($rawPos !== '' && $rawPos !== '-') ? $rawPos : '';
                 $rawRank = trim((string) ($row['rank'] ?? ''));
                 $rank = ($rawRank !== '' && $rawRank !== '-') ? $rawRank : null;
                 $nik = $row['nik'] ?: null;
@@ -849,7 +850,9 @@ class UserController extends Controller
                         'gender' => $gender ?: $user->gender,
                         'birth_info' => $birthInfo ?: $user->birth_info,
                         'education' => $education ?: $user->education,
-                        'position' => $position ?: ($user->position ?: 'Mitra Pendataan'),
+                        'position' => $position !== ''
+                            ? User::normalizePosition($position, $user->role)
+                            : ($user->position ? User::normalizePosition($user->position, $user->role) : $user->resolved_position),
                         'rank' => $rank ?? $user->rank,
                         'status' => 'active',
                     ];
@@ -914,7 +917,7 @@ class UserController extends Controller
                         'gender' => $gender,
                         'birth_info' => $birthInfo,
                         'education' => $education,
-                        'position' => $position,
+                        'position' => User::normalizePosition($position, 'petugas'),
                         'rank' => $rank,
                     ]);
 
@@ -974,7 +977,7 @@ class UserController extends Controller
                 '7408012301930001',
                 'ahmadfauziliwang@gmail.com',
                 '082188167081',
-                'Mitra Pendataan',
+                'Mitra',
                 '-',
                 'Lasusua',
                 'Lasusua',
@@ -989,7 +992,7 @@ class UserController extends Controller
                 '199010152015032001',
                 'marjaina@gmail.com',
                 '082393703204',
-                'Mitra Pendataan',
+                'Mitra',
                 'Penata Muda / IIIa',
                 'Watunohu',
                 'Watunohu',

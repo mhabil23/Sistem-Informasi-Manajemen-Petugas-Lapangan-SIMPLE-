@@ -136,7 +136,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold text-secondary">JABATAN</label>
-                            <input type="text" name="position" class="form-control" value="{{ old('position', $user->position ?? 'Mitra BPS Kabupaten Kolaka Utara') }}" placeholder="Contoh: Mitra BPS Kab. Kolaka Utara">
+                            <input type="text" name="position" class="form-control" value="{{ old('position', $user->resolved_position) }}" placeholder="Contoh: Mitra">
                         </div>
                     </div>
 

@@ -176,6 +176,10 @@
                 $execDateIso = $perjadinInfo['execution_date'] ?? null;
                 $translokCost = $perjadinInfo['transport_cost'] ?? null;
                 $dailyCost = $perjadinInfo['daily_allowance'] ?? null;
+                $stNum = $perjadinInfo['st_number'] ?? null;
+                $stDateIso = $perjadinInfo['st_date'] ?? null;
+                $stSubject = $perjadinInfo['st_subject'] ?? null;
+                $stLink = $perjadinInfo['st_document_link'] ?? null;
                 $skNum = $perjadinInfo['sk_number'] ?? null;
                 $skDateIso = $perjadinInfo['sk_date'] ?? null;
                 $skSubject = $perjadinInfo['sk_subject'] ?? null;
@@ -247,10 +251,34 @@
                         @endif
                     </div>
 
+                    @if($stNum || $stSubject || $stLink)
+                        <div class="schedule-notes-box mt-2">
+                            <div class="fw-semibold text-dark mb-0.5">
+                                <i class="bi bi-file-earmark-text text-primary me-1"></i>Surat Tugas (ST) Petugas
+                            </div>
+                            @if($stNum || $stDateIso)
+                                <div class="small text-secondary">
+                                    @if($stNum) Nomor ST: <strong>{{ $stNum }}</strong> @endif
+                                    @if($stDateIso) ({{ \Carbon\Carbon::parse($stDateIso)->translatedFormat('d M Y') }}) @endif
+                                </div>
+                            @endif
+                            @if($stSubject)
+                                <div class="small text-muted">{{ $stSubject }}</div>
+                            @endif
+                            @if($stLink && preg_match('/^https?:\/\//i', trim($stLink)))
+                                <div class="mt-1">
+                                    <a href="{{ trim($stLink) }}" target="_blank" rel="noopener noreferrer" class="small fw-semibold text-primary text-decoration-none">
+                                        <i class="bi bi-box-arrow-up-right me-1"></i>Buka Dokumen ST
+                                    </a>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
                     @if($skNum || $skSubject || $skLink)
                         <div class="schedule-notes-box mt-2">
                             <div class="fw-semibold text-dark mb-0.5">
-                                <i class="bi bi-file-earmark-text text-primary me-1"></i>Dasar Perjalanan Dinas (SK)
+                                <i class="bi bi-file-earmark-check text-primary me-1"></i>Surat Keputusan (SK) Kegiatan
                             </div>
                             @if($skNum || $skDateIso)
                                 <div class="small text-secondary">

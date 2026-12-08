@@ -292,9 +292,9 @@
                                     <span class="badge bg-light text-dark border">Harian: Rp {{ number_format($daily, 0, ',', '.') }}</span>
                                 @endif
                             </div>
-                            @if(!empty($slot['sk_number']))
-                                <div class="text-muted text-truncate" style="font-size: 0.7rem;" title="{{ $slot['sk_number'] }}">
-                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $slot['sk_number'] }}
+                            @if(!empty($slot['st_number']))
+                                <div class="text-muted text-truncate" style="font-size: 0.7rem;" title="ST: {{ $slot['st_number'] }}">
+                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $slot['st_number'] }}
                                 </div>
                             @endif
                         </td>
@@ -442,7 +442,7 @@
 
                                 <!-- Hapus jika Draft -->
                                 @if($rep->status === 'draft')
-                                    <form method="POST" action="{{ route('petugas.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus draft laporan ini?');">
+                                    <form method="POST" action="{{ route('petugas.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus permanen draft laporan ini langsung dari database?');">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" 
@@ -529,10 +529,10 @@
                         <i class="bi bi-geo-alt-fill text-danger me-1"></i>
                         <span>{{ $slot['origin_location'] }} &rarr; {{ $slot['destination_location'] }}</span>
                     </div>
-                    @if(!empty($slot['sk_number']))
+                    @if(!empty($slot['st_number']))
                         <div class="mb-1 text-truncate">
                             <i class="bi bi-file-earmark-text text-primary me-1"></i>
-                            <span>ST: {{ $slot['sk_number'] }}</span>
+                            <span>ST: {{ $slot['st_number'] }}</span>
                         </div>
                     @endif
                     <div class="d-flex flex-wrap gap-1 mt-1">
@@ -661,7 +661,7 @@
                         </button>
                     @endif
                     @if($rep->status === 'draft')
-                        <form method="POST" action="{{ route('petugas.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus draft laporan ini?');">
+                        <form method="POST" action="{{ route('petugas.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus permanen draft laporan ini langsung dari database?');">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="bento-action-btn btn-delete" title="Hapus">
@@ -720,7 +720,7 @@
                     <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 py-2 px-3 mb-3 d-flex align-items-center">
                         <i class="bi bi-info-circle-fill text-primary me-2 fs-5"></i>
                         <div class="small text-dark">
-                            <strong>Formulir Ringkas Petugas:</strong> Identitas Anda (Nama/NIK), <em>B. Dasar Pelaksanaan</em>, dan <em>Daftar Pengeluaran Riil</em> otomatis terisi dari akun Anda &amp; diisi/disesuaikan oleh Administrator. Anda cukup mengisi laporan kegiatan, <strong>1x tanda tangan digital</strong>, dan foto kamera lapangan (opsional lampirkan nota jika biaya &gt; Rp 170.000).
+                            <strong>Formulir Ringkas Petugas:</strong> Identitas Anda (Nama/NIK), <em>B. Dasar Pelaksanaan</em>, dan <em>Daftar Pengeluaran Riil</em> otomatis terisi dari akun Anda &amp; diisi/disesuaikan oleh Administrator. Anda cukup mengisi laporan kegiatan, <strong>1x tanda tangan digital</strong>, dan foto kamera lapangan (opsional lampirkan nota jika biaya translok &gt; Rp 170.000).
                         </div>
                     </div>
 
@@ -745,8 +745,8 @@
                                 </div>
                                 <div class="col-md-4">
                                     <span class="text-muted d-block" style="font-size: 0.72rem;">Jabatan:</span>
-                                    <strong class="text-dark">{{ auth()->user()->position ?: (auth()->user()->isPegawai() ? 'Pegawai BPS Kabupaten Kolaka Utara' : 'Mitra Statistik BPS Kabupaten Kolaka Utara') }}</strong>
-                                    <input type="hidden" name="officer_position" value="{{ auth()->user()->position ?: (auth()->user()->isPegawai() ? 'Pegawai BPS Kabupaten Kolaka Utara' : 'Mitra Statistik BPS Kabupaten Kolaka Utara') }}">
+                                    <strong class="text-dark">{{ auth()->user()->resolved_position }}</strong>
+                                    <input type="hidden" name="officer_position" value="{{ auth()->user()->resolved_position }}">
                                     <input type="hidden" name="officer_rank" value="{{ auth()->user()->rank ?: '-' }}">
                                 </div>
                             </div>
@@ -933,13 +933,13 @@
                         <label class="form-label small fw-semibold text-secondary mb-2">PILIH TINDAKAN PENYIMPANAN:</label>
                         <div class="d-flex flex-wrap gap-4">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action_type" id="actionSubmit" value="submitted" checked>
+                                <input class="form-check-input" type="radio" name="action_type" id="actionSubmit" value="submitted" checked onchange="syncReportDeclarationRequirement('create')">
                                 <label class="form-check-label fw-bold text-primary" for="actionSubmit">
                                     <i class="bi bi-send-fill me-1"></i> Ajukan ke Admin (Menunggu ACC untuk Unduh PDF)
                                 </label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action_type" id="actionDraft" value="draft">
+                                <input class="form-check-input" type="radio" name="action_type" id="actionDraft" value="draft" onchange="syncReportDeclarationRequirement('create')">
                                 <label class="form-check-label text-muted" for="actionDraft">
                                     <i class="bi bi-bookmark me-1"></i> Simpan Sebagai Draft Sementara
                                 </label>
@@ -949,6 +949,8 @@
                             <i class="bi bi-info-circle-fill text-info me-1"></i> Administrator akan otomatis menerima informasi laporan Anda. File PDF resmi baru dapat diunduh setelah disetujui (ACC) Administrator.
                         </div>
                     </div>
+
+                    @include('petugas.reports._accountability_declaration', ['prefix' => 'create'])
                 </div>
                 <div class="modal-footer bg-light border-top">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
@@ -1150,19 +1152,21 @@
                         <label class="form-label small fw-semibold text-secondary mb-2">TINDAKAN PENYIMPANAN:</label>
                         <div class="d-flex flex-wrap gap-4">
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action_type" id="editActionSubmit" value="submitted" checked>
+                                <input class="form-check-input" type="radio" name="action_type" id="editActionSubmit" value="submitted" checked onchange="syncReportDeclarationRequirement('edit')">
                                 <label class="form-check-label fw-bold text-primary" for="editActionSubmit">
                                     <i class="bi bi-send-fill me-1"></i> Ajukan ke Admin untuk Diperiksa Ulang
                                 </label>
                             </div>
                             <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action_type" id="editActionDraft" value="draft">
+                                <input class="form-check-input" type="radio" name="action_type" id="editActionDraft" value="draft" onchange="syncReportDeclarationRequirement('edit')">
                                 <label class="form-check-label text-muted" for="editActionDraft">
                                     <i class="bi bi-bookmark me-1"></i> Simpan Sebagai Draft Sementara
                                 </label>
                             </div>
                         </div>
                     </div>
+
+                    @include('petugas.reports._accountability_declaration', ['prefix' => 'edit'])
                 </div>
                 <div class="modal-footer bg-light border-top">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
@@ -1683,17 +1687,30 @@
             .replace(/'/g, '&#39;');
 
         let skSummaryHtml = '';
+        const summaryLines = [];
+        if (sched.st_number || sched.st_subject || sched.st_document_link) {
+            const stParts = [];
+            if (sched.st_number) stParts.push(`ST: <strong>${safeText(sched.st_number)}</strong>`);
+            if (sched.st_date) stParts.push(`(${safeText(sched.st_date)})`);
+            if (sched.st_subject) stParts.push(`&bull; ${safeText(sched.st_subject)}`);
+            let stLinkHtml = '';
+            if (sched.st_document_link && /^https?:\/\//i.test(String(sched.st_document_link).trim())) {
+                stLinkHtml = ` <a href="${safeText(String(sched.st_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen ST</a>`;
+            }
+            summaryLines.push(`<div class="mt-1 small"><i class="bi bi-file-earmark-text me-1"></i>${stParts.join(' ')}${stLinkHtml}</div>`);
+        }
         if (sched.sk_number || sched.sk_subject || sched.sk_document_link) {
             const skParts = [];
-            if (sched.sk_number) skParts.push(`ST: <strong>${safeText(sched.sk_number)}</strong>`);
+            if (sched.sk_number) skParts.push(`SK: <strong>${safeText(sched.sk_number)}</strong>`);
             if (sched.sk_date) skParts.push(`(${safeText(sched.sk_date)})`);
             if (sched.sk_subject) skParts.push(`&bull; ${safeText(sched.sk_subject)}`);
             let linkHtml = '';
             if (sched.sk_document_link && /^https?:\/\//i.test(String(sched.sk_document_link).trim())) {
-                linkHtml = ` <a href="${safeText(String(sched.sk_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen ST</a>`;
+                linkHtml = ` <a href="${safeText(String(sched.sk_document_link).trim())}" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-underline ms-1"><i class="bi bi-box-arrow-up-right me-0.5"></i>Buka Dokumen SK</a>`;
             }
-            skSummaryHtml = `<div class="mt-1 small"><i class="bi bi-file-earmark-text me-1"></i>${skParts.join(' ')}${linkHtml}</div>`;
+            summaryLines.push(`<div class="mt-1 small"><i class="bi bi-file-earmark-check me-1"></i>${skParts.join(' ')}${linkHtml}</div>`);
         }
+        skSummaryHtml = summaryLines.join('');
 
         const formatIdr = (num) => Number(num || 0).toLocaleString('id-ID');
         const costParts = [];
@@ -1730,8 +1747,8 @@
 
         const createRecAlert = document.getElementById('create_receipt_alert');
         if (createRecAlert) {
-            const expectedCost = Number(sched.transport_cost || 0) + (String(sched.perjadin_unit || '').toUpperCase() === 'OP' ? Number(sched.daily_allowance || 0) : 0);
-            createRecAlert.classList.toggle('d-none', !(expectedCost > 170000));
+            const expectedTranslok = Number(sched.transport_cost || 0);
+            createRecAlert.classList.toggle('d-none', !(expectedTranslok > 170000));
         }
     }
 
@@ -1906,9 +1923,9 @@
                 editRecExist.classList.add('d-none');
             }
         }
-        const totalExpense = Number(rep.total_expense || 0);
+        const translokExpense = Number(rep.transport_expense ?? 0);
         if (editRecAlert && editRecCard) {
-            if (totalExpense > 170000 && !rep.expense_receipt_path) {
+            if (translokExpense > 170000 && !rep.expense_receipt_path) {
                 editRecAlert.classList.remove('d-none');
                 editRecCard.classList.remove('border-success');
                 editRecCard.classList.add('border-danger');
@@ -1957,8 +1974,35 @@
             notesBox.classList.add('d-none');
         }
 
+        const editDeclInput = document.getElementById('edit_accountability_confirmed');
+        if (editDeclInput) editDeclInput.checked = false;
+        syncReportDeclarationRequirement('edit');
+
         const modal = new bootstrap.Modal(document.getElementById('editReportModal'));
         modal.show();
+    }
+
+    function syncReportDeclarationRequirement(prefix) {
+        const formId = prefix === 'edit' ? 'editReportForm' : 'createReportForm';
+        const form = document.getElementById(formId);
+        const toggle = document.getElementById(prefix + '_accountability_confirmed');
+        if (!form || !toggle) return;
+
+        const checkedAction = form.querySelector('input[name="action_type"]:checked');
+        const isSubmit = !checkedAction || checkedAction.value === 'submitted';
+        toggle.required = isSubmit;
+        toggle.setCustomValidity('');
+
+        document.querySelectorAll('.' + prefix + '-declaration-required-mark').forEach(el => {
+            el.classList.toggle('d-none', !isSubmit);
+        });
+    }
+
+    function onDeclarationToggleChange(prefix) {
+        const toggle = document.getElementById(prefix + '_accountability_confirmed');
+        if (toggle) {
+            toggle.setCustomValidity('');
+        }
     }
 
     let currentRevisionReport = null;
@@ -2575,6 +2619,9 @@
             createModalEl.addEventListener('show.bs.modal', function() {
                 const createRecInput = document.getElementById('create_expense_receipt_input');
                 if (createRecInput) createRecInput.value = '';
+                const createDeclInput = document.getElementById('create_accountability_confirmed');
+                if (createDeclInput) createDeclInput.checked = false;
+                syncReportDeclarationRequirement('create');
             });
             createModalEl.addEventListener('shown.bs.modal', function() {
                 perjadinCamera.reset('create');
@@ -2594,6 +2641,25 @@
                 perjadinCamera.stop('edit');
             });
         }
+
+        const bindDeclarationGuard = (formId, prefix) => {
+            const form = document.getElementById(formId);
+            if (!form) return;
+            form.addEventListener('submit', function(e) {
+                syncReportDeclarationRequirement(prefix);
+                const checkedAction = form.querySelector('input[name="action_type"]:checked');
+                const isSubmit = !checkedAction || checkedAction.value === 'submitted';
+                const toggle = document.getElementById(prefix + '_accountability_confirmed');
+                if (isSubmit && toggle && !toggle.checked) {
+                    e.preventDefault();
+                    toggle.setCustomValidity('Silakan aktifkan pernyataan persetujuan pertanggungjawaban terlebih dahulu.');
+                    toggle.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    toggle.reportValidity();
+                }
+            });
+        };
+        bindDeclarationGuard('createReportForm', 'create');
+        bindDeclarationGuard('editReportForm', 'edit');
     });
 </script>
 @endpush

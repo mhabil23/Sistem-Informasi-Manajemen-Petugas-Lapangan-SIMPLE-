@@ -39,7 +39,7 @@
             font-size: 13pt;
             font-weight: bold;
             font-style: italic;
-            color: #2b3990;
+            color: #000000;
             text-transform: uppercase;
             letter-spacing: 0.4px;
             margin: 0;
@@ -50,7 +50,7 @@
             font-size: 13pt;
             font-weight: bold;
             font-style: italic;
-            color: #2b3990;
+            color: #000000;
             text-transform: uppercase;
             letter-spacing: 0.4px;
             margin: 0 0 3px 0;
@@ -232,6 +232,91 @@
             font-size: 9.5pt;
             padding: 2px 6px;
         }
+
+        /* Rincian Biaya Perjalanan Dinas */
+        .rb-wrap {
+            font-size: 9.5pt;
+            line-height: 1.3;
+        }
+
+        .rb-title {
+            text-align: center;
+            font-size: 11pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-top: 2px;
+            margin-bottom: 10px;
+        }
+
+        .rb-meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 8px;
+        }
+
+        .rb-meta-table td {
+            padding: 1.5px 0;
+            vertical-align: top;
+            font-size: 9.5pt;
+        }
+
+        .rb-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 6px 0 8px 0;
+        }
+
+        .rb-table th,
+        .rb-table td {
+            border: 1px solid #000;
+            padding: 3px 6px;
+            font-size: 9.5pt;
+            vertical-align: middle;
+        }
+
+        .rb-table th {
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .rb-terbilang-row td {
+            font-weight: bold;
+            font-style: italic;
+            padding: 4px 6px;
+        }
+
+        .rb-sign-box {
+            height: 46px;
+            margin: 2px 0;
+        }
+
+        /* Kuitansi Perjalanan Dinas */
+        .kuitansi-box {
+            border: 1px solid #000;
+            padding: 14px 16px;
+            font-size: 9.5pt;
+            line-height: 1.35;
+        }
+
+        .kuitansi-title {
+            text-align: center;
+            font-size: 11.5pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin: 10px 0 12px 0;
+        }
+
+        .kuitansi-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .kuitansi-table td {
+            padding: 2.5px 0;
+            vertical-align: top;
+            font-size: 9.5pt;
+        }
     </style>
 </head>
 <body>
@@ -305,8 +390,8 @@
         $officerName = $report->resolved_officer_name;
         $officerNik = $report->resolved_officer_nik;
         $idLabel = $report->id_type ?: 'NIK';
-        $actDateObj = $report->activity_date ? \Carbon\Carbon::parse($report->activity_date) : now();
-        $signDateObj = \Carbon\Carbon::parse($report->resolved_signing_date);
+        $actDateObj = ($report->activity_date ? \Carbon\Carbon::parse($report->activity_date) : now())->locale('id');
+        $signDateObj = \Carbon\Carbon::parse($report->resolved_signing_date)->locale('id');
         $signDateStr = $signDateObj->translatedFormat('d F Y');
         $actYear = $actDateObj->format('Y');
 
@@ -370,11 +455,7 @@
             {{ $report->basis_dipa ?: ("DIPA Satuan Kerja Badan Pusat Statistik Kabupaten Kolaka Utara Tahun Anggaran {$actYear} Nomor SP DIPA-054.01.2.667477/{$actYear} tanggal 1 Desember " . ($actYear - 1) . ".") }}
         </li>
         <li>
-            @if(!empty($report->basis_st))
-                {{ $report->basis_st }}
-            @else
-                Surat Tugas Kepala Badan Pusat Statistik Kabupaten Kolaka Utara Nomor {{ $report->st_number ?: "B-1812/74080/HM.300/{$actYear}" }} Tanggal {{ $report->st_date ? $report->st_date->translatedFormat('d F Y') : $actDateObj->translatedFormat('d F Y') }}.
-            @endif
+            {{ $report->resolved_basis_st }}
         </li>
     </ol>
 
@@ -547,22 +628,26 @@
             </tr>
         </thead>
         <tbody>
-            @foreach($report->resolved_expense_items as $idx => $item)
+            @forelse($report->dpr_expense_items as $idx => $item)
                 <tr>
                     <td style="text-align: center;">{{ $idx + 1 }}</td>
                     <td>{{ $item['description'] }}</td>
                     <td style="text-align: center;">Rp. {{ number_format($item['amount'], 0, ',', '.') }},-</td>
                 </tr>
-            @endforeach
+            @empty
+                <tr>
+                    <td colspan="3" style="text-align: center; font-style: italic;">Tidak ada biaya translok / transport</td>
+                </tr>
+            @endforelse
             <tr>
                 <td colspan="2" style="text-align: center; font-weight: bold;">JUMLAH</td>
                 <td rowspan="2" style="text-align: center; vertical-align: middle; font-weight: bold;">
-                    Rp. {{ number_format($report->total_expense, 0, ',', '.') }},-
+                    Rp. {{ number_format($report->dpr_total_expense, 0, ',', '.') }},-
                 </td>
             </tr>
             <tr>
                 <td colspan="2" style="text-align: center; font-weight: bold; font-style: italic;">
-                    ({{ $report->total_expense_terbilang }})
+                    ({{ $report->dpr_total_expense_terbilang }})
                 </td>
             </tr>
         </tbody>
@@ -606,6 +691,306 @@
     </div>
 
     <!-- =========================================================================
+         DOKUMEN 3: RINCIAN BIAYA PERJALANAN DINAS (+ PERHITUNGAN SPD RAMPUNG)
+         ========================================================================= -->
+    @php
+        $rb = $report->rincian_biaya;
+    @endphp
+    <div class="page-break"></div>
+
+    <div class="rb-wrap">
+        <div class="rb-title">RINCIAN BIAYA PERJALANAN DINAS</div>
+
+        <table class="rb-meta-table">
+            <tr>
+                <td style="width: 165px;">Nomor Surat Tugas</td>
+                <td style="width: 14px; text-align: center;">:</td>
+                <td>{{ $rb['st_number'] }}</td>
+            </tr>
+            <tr>
+                <td>Tanggal</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $rb['st_date_formatted'] }}</td>
+            </tr>
+            <tr>
+                <td>Nama yang bertugas</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $rb['officer_name'] }}</td>
+            </tr>
+            <tr>
+                <td>Golongan / Pangkat</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $rb['rank_and_position'] }}</td>
+            </tr>
+            <tr>
+                <td>Tempat tugas</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $rb['destination'] }}</td>
+            </tr>
+            <tr>
+                <td>Lamanya tugas</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $rb['duration_text'] }}</td>
+            </tr>
+        </table>
+
+        <table class="rb-table" style="table-layout: fixed;">
+            <colgroup>
+                <col style="width: 7%;">
+                <col style="width: 53%;">
+                <col style="width: 20%;">
+                <col style="width: 20%;">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th style="width: 7%;">No.</th>
+                    <th style="width: 53%;">PERINCIAN BIAYA</th>
+                    <th style="width: 20%;">JUMLAH (Rp)</th>
+                    <th style="width: 20%;">KETERANGAN</th>
+                </tr>
+                <tr class="dpr-num-row">
+                    <td>(1)</td>
+                    <td>(2)</td>
+                    <td>(3)</td>
+                    <td>(4)</td>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td style="text-align: center;">1</td>
+                    <td>Biaya Transport (P.P.)</td>
+                    <td style="text-align: right;">{{ $rb['transport_amount'] > 0 ? number_format($rb['transport_amount'], 0, ',', '.') : '-' }}</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr>
+                    <td style="text-align: center;">2</td>
+                    <td>
+                        @if($rb['is_op'] && $rb['daily_allowance_amount'] > 0)
+                            Uang Harian selama {{ $rb['duration_days'] }} hari @Rp{{ number_format($rb['daily_allowance_rate'], 0, ',', '.') }}
+                        @else
+                            Uang Harian
+                        @endif
+                    </td>
+                    <td style="text-align: right;">{{ ($rb['is_op'] && $rb['daily_allowance_amount'] > 0) ? number_format($rb['daily_allowance_amount'], 0, ',', '.') : '-' }}</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr>
+                    <td style="text-align: center;">3</td>
+                    <td>Biaya Penginapan</td>
+                    <td style="text-align: right;">-</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr>
+                    <td style="text-align: center;">4</td>
+                    <td>Uang Representasi</td>
+                    <td style="text-align: right;">-</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr>
+                    <td style="text-align: center;">5</td>
+                    <td>Pengeluaran Riil (Rincian terlampir)</td>
+                    <td style="text-align: right;">-</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr>
+                    <td>&nbsp;</td>
+                    <td style="text-align: right; font-weight: bold;">J U M L A H :</td>
+                    <td style="text-align: right; font-weight: bold;">{{ number_format($rb['total_amount'], 0, ',', '.') }}</td>
+                    <td>&nbsp;</td>
+                </tr>
+                <tr class="rb-terbilang-row">
+                    <td colspan="4">{{ $rb['total_terbilang'] }}</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <table style="width: 100%; border-collapse: collapse; margin-top: 8px; page-break-inside: avoid; table-layout: fixed;">
+            <colgroup>
+                <col style="width: 7%;">
+                <col style="width: 53%;">
+                <col style="width: 20%;">
+                <col style="width: 20%;">
+            </colgroup>
+            <tr>
+                <td style="width: 7%;">&nbsp;</td>
+                <td style="width: 53%; vertical-align: top; padding: 0 6px;">
+                    <div>&nbsp;</div>
+                    <div>Telah dibayar sejumlah</div>
+                    <div>Rp{{ number_format($rb['total_amount'], 0, ',', '.') }}</div>
+                    <div style="margin-top: 6px;">Bendahara Pengeluaran</div>
+                    <div class="rb-sign-box"></div>
+                    <div style="font-weight: bold;">{{ $rb['treasurer_name'] }}</div>
+                    <div>NIP. {{ $rb['treasurer_nip'] }}</div>
+                </td>
+                <td colspan="2" style="width: 40%; vertical-align: top; padding: 0 6px;">
+                    <div>{{ $report->signing_city ?: 'Lasusua' }}, {{ $signDateStr }}</div>
+                    <div>Telah menerima jumlah uang sebesar</div>
+                    <div>Rp{{ number_format($rb['total_amount'], 0, ',', '.') }}</div>
+                    <div style="margin-top: 6px;">Yang Menerima</div>
+                    <div class="rb-sign-box">
+                        @if($signData)
+                            <img src="data:image/png;base64,{{ $signData }}" style="height: 44px; max-height: 46px; max-width: 165px; width: auto; display: inline-block; vertical-align: middle;" alt="Tanda Tangan Petugas">
+                        @endif
+                    </div>
+                    <div style="font-weight: bold;">{{ $officerName }}</div>
+                    @if($officerNik && $officerNik !== '-')
+                        <div>{{ $idLabel }}. {{ $officerNik }}</div>
+                    @endif
+                </td>
+            </tr>
+            <tr>
+                <td colspan="4" style="height: 12px;">&nbsp;</td>
+            </tr>
+            <tr>
+                <td style="width: 7%;">&nbsp;</td>
+                <td style="width: 53%; vertical-align: top; padding: 0 6px;">
+                    <div style="text-align: left; font-weight: bold; font-size: 9.5pt; margin-bottom: 6px;">
+                        PERHITUNGAN SPD RAMPUNG
+                    </div>
+                    <table style="width: 100%; border-collapse: collapse;">
+                        <tr>
+                            <td style="width: 56%; padding: 1.5px 0;">Ditetapkan sejumlah</td>
+                            <td style="width: 14px; text-align: center; padding: 1.5px 0;">:</td>
+                            <td style="width: 24px; padding: 1.5px 0;">Rp</td>
+                            <td style="text-align: right; padding: 1.5px 0;">{{ number_format($rb['total_amount'], 0, ',', '.') }}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Yang telah dibayar semula</td>
+                            <td style="text-align: center; padding: 1.5px 0;">:</td>
+                            <td style="padding: 1.5px 0;">Rp</td>
+                            <td style="text-align: right; padding: 1.5px 0;">-</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 1.5px 0;">Sisa kurang / lebih</td>
+                            <td style="text-align: center; padding: 1.5px 0;">:</td>
+                            <td style="padding: 1.5px 0;">Rp</td>
+                            <td style="text-align: right; padding: 1.5px 0;">-</td>
+                        </tr>
+                    </table>
+                </td>
+                <td colspan="2" style="width: 40%;">&nbsp;</td>
+            </tr>
+            <tr>
+                <td style="width: 7%;">&nbsp;</td>
+                <td style="width: 53%;">&nbsp;</td>
+                <td colspan="2" style="width: 40%; vertical-align: top; padding: 6px 6px 0 6px;">
+                    <div>Mengetahui/Menyetujui</div>
+                    <div>Pejabat Pembuat Komitmen</div>
+                    <div>BPS Kabupaten Kolaka Utara</div>
+                    <div class="rb-sign-box"></div>
+                    <div style="font-weight: bold;">{{ $report->ppk_name ?: 'Hidayatullah, S.E.' }}</div>
+                    <div>NIP. {{ $report->ppk_nip ?: '198510292011011009' }}</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <!-- =========================================================================
+         DOKUMEN 4: KUITANSI
+         ========================================================================= -->
+    @php
+        $kui = $report->kuitansi;
+    @endphp
+    <div class="page-break"></div>
+
+    <div class="kuitansi-box">
+        <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td rowspan="3" style="width: 44%; vertical-align: top; font-weight: bold; font-size: 9.5pt; line-height: 1.3; padding: 0 8px 0 0;">
+                    <div>BADAN PUSAT STATISTIK</div>
+                    <div>KABUPATEN KOLAKA UTARA</div>
+                </td>
+                <td style="width: 15%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 0 2px 1px 0; white-space: nowrap;">Kode MAK</td>
+                <td style="width: 2%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 0 2px 1px 0;">:</td>
+                <td style="width: 39%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 0 0 1px 2px; white-space: nowrap;">{{ $kui['mak_code'] }}</td>
+            </tr>
+            <tr>
+                <td style="width: 15%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 1px 2px 1px 0; white-space: nowrap;">Bukti Kas No.</td>
+                <td style="width: 2%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 1px 2px 1px 0;">:</td>
+                <td style="width: 39%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 1px 0 1px 2px; white-space: nowrap;">{{ $kui['cash_voucher_no'] }}</td>
+            </tr>
+            <tr>
+                <td style="width: 15%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 1px 2px 0 0; white-space: nowrap;">Tahun Anggaran</td>
+                <td style="width: 2%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; text-align: center; padding: 1px 2px 0 0;">:</td>
+                <td style="width: 39%; vertical-align: top; font-size: 8.5pt; line-height: 1.3; padding: 1px 0 0 2px; white-space: nowrap;">{{ $kui['budget_year'] }}</td>
+            </tr>
+        </table>
+
+        <div class="kuitansi-title">KUITANSI</div>
+
+        <table class="kuitansi-table">
+            <tr>
+                <td style="width: 195px;">Sudah Terima Dari</td>
+                <td style="width: 14px; text-align: center;">:</td>
+                <td>{{ $kui['received_from'] }}</td>
+            </tr>
+            <tr>
+                <td>Uang Sebesar</td>
+                <td style="text-align: center;">:</td>
+                <td style="font-weight: bold;">Rp. {{ number_format($kui['total_amount'], 0, ',', '.') }}</td>
+            </tr>
+            <tr>
+                <td>Untuk Pembayaran</td>
+                <td style="text-align: center;">:</td>
+                <td style="text-align: justify;">{{ $kui['payment_description'] }}</td>
+            </tr>
+            <tr>
+                <td>Berdasarkan Surat Tugas Nomor</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $kui['st_number'] }}</td>
+            </tr>
+            <tr>
+                <td>Tanggal</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $kui['st_date_formatted'] }}</td>
+            </tr>
+            <tr>
+                <td>Untuk Perjalanan Dinas dari</td>
+                <td style="text-align: center;">:</td>
+                <td>{{ $kui['route_text'] }}</td>
+            </tr>
+            <tr>
+                <td style="padding-top: 6px;">Terbilang</td>
+                <td style="text-align: center; padding-top: 6px;">:</td>
+                <td style="padding-top: 6px; font-weight: bold; font-style: italic;">{{ $kui['total_terbilang'] }}</td>
+            </tr>
+        </table>
+
+        <table style="width: 100%; border-collapse: collapse; margin-top: 72px; table-layout: fixed; page-break-inside: avoid;">
+            <tr>
+                <td style="width: 34%; vertical-align: top; padding-right: 8px; font-size: 9pt;">
+                    <div>Dibukukan pada tanggal &hellip;&hellip;&hellip;&hellip;</div>
+                    <div>Bendahara Pengeluaran</div>
+                    <div style="height: 68px;"></div>
+                    <div style="font-weight: bold;">{{ $kui['treasurer_name'] }}</div>
+                    <div>NIP. {{ $kui['treasurer_nip'] }}</div>
+                </td>
+                <td style="width: 33%; vertical-align: top; padding: 0 6px; font-size: 9pt;">
+                    <div>an. Kuasa Pengguna Anggaran</div>
+                    <div>Pejabat Pembuat Komitmen</div>
+                    <div>BPS Kabupaten Kolaka Utara</div>
+                    <div style="height: 52px;"></div>
+                    <div style="font-weight: bold;">{{ $report->ppk_name ?: 'Hidayatullah, S.E.' }}</div>
+                    <div>NIP. {{ $report->ppk_nip ?: '198510292011011009' }}</div>
+                </td>
+                <td style="width: 33%; vertical-align: top; padding-left: 8px; font-size: 9pt;">
+                    <div>{{ $report->signing_city ?: 'Lasusua' }}, {{ $signDateStr }}</div>
+                    <div>Yang Menerima,</div>
+                    <div style="height: 68px; padding-top: 10px; box-sizing: border-box;">
+                        @if($signData)
+                            <img src="data:image/png;base64,{{ $signData }}" style="height: 46px; max-height: 48px; max-width: 155px; width: auto; display: inline-block; vertical-align: middle;" alt="Tanda Tangan Petugas">
+                        @endif
+                    </div>
+                    <div style="font-weight: bold;">{{ $officerName }}</div>
+                    @if($officerNik && $officerNik !== '-')
+                        <div>{{ $idLabel }}. {{ $officerNik }}</div>
+                    @endif
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <!-- =========================================================================
          OPSIONAL: SURAT PERNYATAAN TIDAK MENGGUNAKAN KENDARAAN DINAS
          ========================================================================= -->
     @if($report->include_vehicle_statement)
@@ -631,7 +1016,7 @@
 
         <div class="doc-title" style="margin-bottom: 18px;">
             <h3 style="font-size: 11.5pt;">SURAT PERNYATAAN</h3>
-            <h3 style="font-size: 11pt; text-decoration: underline;">TIDAK MENGGUNAKAN KENDARAAN DINAS</h3>
+            <h3 style="font-size: 11pt;">TIDAK MENGGUNAKAN KENDARAAN DINAS</h3>
         </div>
 
         <div style="margin-bottom: 10px;">Yang bertanda tangan di bawah ini:</div>

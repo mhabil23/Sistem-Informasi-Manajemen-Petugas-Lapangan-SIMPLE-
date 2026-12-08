@@ -225,6 +225,12 @@ Route::middleware(['auth', 'role:admin,pegawai'])->prefix('admin')->as('admin.')
     // Laporan Petugas (Read/Preview/Download)
     Route::get('/reports', [\App\Http\Controllers\Admin\ReportController::class, 'index'])->name('reports.index');
     Route::get('/reports/export-excel', [\App\Http\Controllers\Admin\ReportController::class, 'exportExcel'])->name('reports.export-excel');
+    Route::get('/reports/nominatif/download', [\App\Http\Controllers\Admin\ReportController::class, 'downloadReadyNominatifExcel'])->name('reports.nominatif.download');
+    Route::post('/reports/nominatif/save', [\App\Http\Controllers\Admin\ReportController::class, 'saveNominatif'])->name('reports.nominatif.save');
+    Route::post('/reports/nominatif/export', [\App\Http\Controllers\Admin\ReportController::class, 'exportNominatifExcel'])->name('reports.nominatif.export');
+    Route::get('/reports/nominatif/saved/{batchId}/download', [\App\Http\Controllers\Admin\ReportController::class, 'downloadSavedNominatifExcel'])->name('reports.nominatif.download-batch');
+    Route::delete('/reports/nominatif/saved/{batchId}', [\App\Http\Controllers\Admin\ReportController::class, 'deleteSavedNominatif'])->name('reports.nominatif.delete-batch');
+    Route::post('/reports/nominatif/unmark', [\App\Http\Controllers\Admin\ReportController::class, 'unmarkNominatif'])->name('reports.nominatif.unmark');
     Route::get('/reports/{report}', [\App\Http\Controllers\Admin\ReportController::class, 'show'])->name('reports.show');
     Route::get('/reports/{report}/download', [\App\Http\Controllers\Admin\ReportController::class, 'downloadPdf'])->name('reports.download');
     Route::get('/reports/{report}/preview', [\App\Http\Controllers\Admin\ReportController::class, 'previewPdf'])->name('reports.preview');

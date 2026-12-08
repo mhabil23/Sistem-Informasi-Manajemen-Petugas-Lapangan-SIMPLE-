@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Assignment;
 use App\Models\AssignmentOfficer;
+use App\Models\Schedule;
+use App\Models\ScheduleOfficer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -142,15 +144,63 @@ class AssignmentBulkActionTest extends TestCase
         ]);
     }
 
-    public function test_bulk_action_can_soft_delete_multiple_assignments(): void
+    public function test_bulk_action_can_permanently_delete_multiple_assignments(): void
     {
+        AssignmentOfficer::create([
+            'assignment_id' => $this->assignment1->id,
+            'user_id' => $this->officer->id,
+            'role_in_team' => 'Petugas',
+        ]);
+
         $response = $this->actingAs($this->admin)->post(route('admin.assignments.bulk-action'), [
             'action' => 'delete',
             'assignment_ids' => [$this->assignment1->id, $this->assignment2->id],
         ]);
 
         $response->assertRedirect();
-        $this->assertSoftDeleted('assignments', ['id' => $this->assignment1->id]);
-        $this->assertSoftDeleted('assignments', ['id' => $this->assignment2->id]);
+        $this->assertDatabaseMissing('assignments', ['id' => $this->assignment1->id]);
+        $this->assertDatabaseMissing('assignments', ['id' => $this->assignment2->id]);
+        $this->assertDatabaseMissing('assignment_officers', [
+            'assignment_id' => $this->assignment1->id,
+            'user_id' => $this->officer->id,
+        ]);
+    }
+
+    public function test_single_delete_permanently_deletes_assignment_and_schedule_from_database(): void
+    {
+        AssignmentOfficer::create([
+            'assignment_id' => $this->assignment1->id,
+            'user_id' => $this->officer->id,
+            'role_in_team' => 'Petugas',
+        ]);
+
+        $schedule = Schedule::create([
+            'title' => 'Agenda Uji Hapus Permanen',
+            'assignment_id' => $this->assignment1->id,
+            'officer_id' => $this->officer->id,
+            'start_time' => now()->addDay(),
+            'end_time' => now()->addDay()->addHours(3),
+            'location' => 'Kec. Lasusua',
+            'status' => 'scheduled',
+        ]);
+
+        ScheduleOfficer::create([
+            'schedule_id' => $schedule->id,
+            'user_id' => $this->officer->id,
+        ]);
+
+        $scheduleDeleteResponse = $this->actingAs($this->admin)
+            ->delete(route('admin.schedules.destroy', $schedule));
+
+        $scheduleDeleteResponse->assertRedirect();
+        $this->assertDatabaseMissing('schedules', ['id' => $schedule->id]);
+        $this->assertDatabaseMissing('schedule_officers', ['schedule_id' => $schedule->id]);
+
+        $assignmentDeleteResponse = $this->actingAs($this->admin)
+            ->delete(route('admin.assignments.destroy', $this->assignment1));
+
+        $assignmentDeleteResponse->assertRedirect(route('admin.assignments.index'));
+        $this->assertDatabaseMissing('assignments', ['id' => $this->assignment1->id]);
+        $this->assertDatabaseMissing('assignment_officers', ['assignment_id' => $this->assignment1->id]);
     }
 }

@@ -415,11 +415,11 @@
                         $userAllocationRunning[$officer->user_id] = ($userAllocationRunning[$officer->user_id] ?? 0) + 1;
                         $allocNumber = $userAllocationRunning[$officer->user_id];
                         $hasDuplicateRows = ($userAllocationTotals[$officer->user_id] ?? 1) > 1;
-                        $assignmentOfficer = $schedule->assignment ? $schedule->assignment->assignmentOfficers->firstWhere('user_id', $officer->user_id) : null;
+                        $assignmentOfficer = $officer->resolveMatchingAssignmentOfficer($schedule);
                         $isAssignmentInactive = $assignmentOfficer && !$assignmentOfficer->is_active;
                         $isInactive = $isAssignmentInactive || !$officer->is_active;
                         $roleCode = strtoupper($assignmentOfficer->activity_role ?? ($officer->activity_role ?: ($officer->user->field_role ?? 'PPL')));
-                        $destLoc = $officer->resolvedDestinationLocation($schedule, $assignmentOfficer);
+                        $destLoc = (string) ($officer->resolvedDestinationLocation($schedule, $assignmentOfficer) ?? '');
                     @endphp
                     <tr class="{{ $officer->isZeroQuota() ? 'table-light' : ($isInactive ? 'opacity-75 bg-light' : '') }}">
                         <td class="text-center text-muted fw-semibold">{{ $idx + 1 }}</td>
@@ -451,15 +451,15 @@
                                             <i class="bi bi-calendar2-check me-1"></i>Tgl Lapangan: {{ $officer->execution_date->translatedFormat('d M Y') }}
                                         </div>
                                     @endif
-                                    @if($officer->sk_number || $officer->sk_document_link)
+                                    @if($officer->st_number || $officer->st_document_link)
                                         <div class="text-muted mt-0.5 text-truncate d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.67rem;">
-                                            @if($officer->sk_number)
-                                                <span class="text-truncate" title="Surat Tugas: {{ $officer->sk_number }}{{ $officer->sk_date ? ' (' . $officer->sk_date->translatedFormat('d M Y') . ')' : '' }}{{ $officer->sk_subject ? ' • ' . $officer->sk_subject : '' }}">
-                                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i>ST: {{ $officer->sk_number }}
+                                            @if($officer->st_number)
+                                                <span class="text-truncate" title="Surat Tugas: {{ $officer->st_number }}{{ $officer->st_date ? ' (' . $officer->st_date->translatedFormat('d M Y') . ')' : '' }}{{ $officer->st_subject ? ' • ' . $officer->st_subject : '' }}">
+                                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i>ST: {{ $officer->st_number }}
                                                 </span>
                                             @endif
-                                            @if($officer->sk_document_link && preg_match('/^https?:\/\//i', trim($officer->sk_document_link)))
-                                                <a href="{{ trim($officer->sk_document_link) }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none fw-semibold" title="Buka Link Dokumen Surat Tugas">
+                                            @if($officer->st_document_link && preg_match('/^https?:\/\//i', trim($officer->st_document_link)))
+                                                <a href="{{ trim($officer->st_document_link) }}" target="_blank" rel="noopener noreferrer" class="text-primary text-decoration-none fw-semibold" title="Buka Link Dokumen Surat Tugas">
                                                     <i class="bi bi-box-arrow-up-right"></i>
                                                 </a>
                                             @endif
@@ -689,8 +689,9 @@
                 $detailBasisSk = trim((string) ($schedule->formattedSkBasisText() ?: ($schedule->assignment?->basis_st ?: ($schedule->assignment?->st_number ?? ''))));
                 $detailSkLink = trim((string) ($schedule->sk_document_link ?? ''));
                 $hasValidSkLink = $detailSkLink !== '' && preg_match('/^https?:\/\//i', $detailSkLink);
+                $detailKodeMak = trim((string) ($schedule->kode_MAK ?? ''));
             @endphp
-            @if($detailBasisDipa !== '' || $detailBasisSk !== '' || $schedule->sk_subject || $hasValidSkLink)
+            @if($detailBasisDipa !== '' || $detailBasisSk !== '' || $schedule->sk_subject || $hasValidSkLink || $detailKodeMak !== '')
                 <div class="mt-3 p-3 bg-white rounded-3 border small">
                     <div class="fw-semibold text-dark mb-1.5 d-flex align-items-center gap-1.5">
                         <i class="bi bi-card-checklist text-primary"></i>
@@ -699,12 +700,17 @@
                     <div class="text-muted mb-1">
                         DIPA: <strong class="text-dark">{{ $detailBasisDipa !== '' ? $detailBasisDipa : '-' }}</strong>
                     </div>
-                    <div class="text-muted {{ ($schedule->sk_subject || $hasValidSkLink) ? 'mb-1' : 'mb-0' }}">
+                    <div class="text-muted {{ ($schedule->sk_subject || $hasValidSkLink || $detailKodeMak !== '') ? 'mb-1' : 'mb-0' }}">
                         Surat Keputusan: <strong class="text-dark">{{ $detailBasisSk !== '' ? $detailBasisSk : '-' }}</strong>
                     </div>
                     @if($schedule->sk_subject)
-                        <div class="text-muted {{ $hasValidSkLink ? 'mb-1' : 'mb-0' }}">
+                        <div class="text-muted {{ ($hasValidSkLink || $detailKodeMak !== '') ? 'mb-1' : 'mb-0' }}">
                             Perihal: <strong class="text-dark">{{ $schedule->sk_subject }}</strong>
+                        </div>
+                    @endif
+                    @if($detailKodeMak !== '')
+                        <div class="text-muted {{ $hasValidSkLink ? 'mb-1' : 'mb-0' }}">
+                            Kode MAK: <strong class="text-dark font-monospace">{{ $detailKodeMak }}</strong>
                         </div>
                     @endif
                     @if($hasValidSkLink)
@@ -861,55 +867,55 @@
                         <label class="form-label small fw-semibold text-secondary mb-1">LOKASI TUJUAN PERJALANAN</label>
                         <input type="text" name="destination_location" id="officer_destination_location" class="form-control" maxlength="255" placeholder="Kosongkan untuk mengikuti lokasi jadwal / wilayah tugas kegiatan">
                         <div class="form-text small" style="font-size: 0.72rem;">
-                            Jika dikosongkan, mengikuti wilayah tugas kegiatan atau tujuan agenda ({{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas') }}).
+                            Jika dikosongkan, mengikuti wilayah tugas petugas pada Survei &amp; Sensus (<span id="modalOfficerResolvedDestHint" class="fw-semibold">{{ $schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas') }}</span>).
                         </div>
                     </div>
 
-                    <!-- Dasar Perjalanan Dinas -->
+                    <!-- Surat Tugas Petugas (berbeda dengan Surat Keputusan Agenda) -->
                     <div class="card border border-primary-subtle mb-0">
                         <div class="card-header bg-light py-2 px-3 fw-bold text-dark small d-flex justify-content-between align-items-center">
                             <span>
                                 <i class="bi bi-file-earmark-text text-primary me-1"></i>
-                                DASAR PERJALANAN DINAS <span class="text-danger officer-sk-required-mark">*</span>
+                                SURAT TUGAS PETUGAS (ST) <span class="text-danger officer-st-required-mark">*</span>
                             </span>
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Diisi Role Admin</span>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Masuk ke PDF Perjadin</span>
                         </div>
                         <div class="card-body p-3">
                             <div class="row g-3 mb-2">
                                 <div class="col-md-7">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_number">
-                                        Nomor Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_st_number">
+                                        Nomor Surat Tugas <span class="text-danger officer-st-required-mark">*</span>
                                     </label>
-                                    <input type="text" name="sk_number" id="officer_sk_number" class="form-control" maxlength="150" placeholder="Contoh: B-1812/74080/HM.300/2026" required>
+                                    <input type="text" name="st_number" id="officer_st_number" class="form-control" maxlength="150" placeholder="Contoh: B-1812/74080/HM.300/2026" required>
                                 </div>
                                 <div class="col-md-5">
-                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_date">
-                                        Tanggal Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
+                                    <label class="form-label small fw-semibold text-secondary mb-1" for="officer_st_date">
+                                        Tanggal Surat Tugas <span class="text-danger officer-st-required-mark">*</span>
                                     </label>
-                                    <input type="date" name="sk_date" id="officer_sk_date" class="form-control" required>
+                                    <input type="date" name="st_date" id="officer_st_date" class="form-control" required>
                                 </div>
                             </div>
                             <div class="mb-2">
-                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_subject">
-                                    Perihal Surat Tugas <span class="text-danger officer-sk-required-mark">*</span>
+                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_st_subject">
+                                    Perihal Surat Tugas <span class="text-danger officer-st-required-mark">*</span>
                                 </label>
-                                <textarea name="sk_subject" id="officer_sk_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal Surat Tugas perjalanan dinas..." required></textarea>
+                                <textarea name="st_subject" id="officer_st_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal Surat Tugas perjalanan dinas..." required></textarea>
                             </div>
                             <div class="mb-0">
-                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_sk_document_link">
+                                <label class="form-label small fw-semibold text-secondary mb-1" for="officer_st_document_link">
                                     Informasi Link Dokumen Surat Tugas
                                 </label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-white text-primary">
                                         <i class="bi bi-link-45deg"></i>
                                     </span>
-                                    <input type="text" name="sk_document_link" id="officer_sk_document_link" class="form-control" maxlength="500" placeholder="https://drive.google.com/..." oninput="syncOfficerSkLinkPreview()">
-                                    <a id="officer_sk_link_preview" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary d-none" title="Buka Dokumen Surat Tugas">
+                                    <input type="text" name="st_document_link" id="officer_st_document_link" class="form-control" maxlength="500" placeholder="https://drive.google.com/..." oninput="syncOfficerStLinkPreview()">
+                                    <a id="officer_st_link_preview" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary d-none" title="Buka Dokumen Surat Tugas">
                                         <i class="bi bi-box-arrow-up-right"></i>
                                     </a>
                                 </div>
                                 <div class="form-text small" style="font-size: 0.72rem;">
-                                    Tautan dokumen Surat Tugas resmi (mis. Google Drive) untuk informasi admin &amp; petugas.
+                                    Tautan dokumen Surat Tugas petugas ini (berbeda dengan Surat Keputusan pada header jadwal).
                                 </div>
                             </div>
                         </div>
@@ -1454,6 +1460,7 @@
                             'sk_date' => $schedule->sk_date?->format('Y-m-d'),
                             'sk_subject' => $schedule->sk_subject,
                             'sk_document_link' => $schedule->sk_document_link,
+                            'kode_MAK' => $schedule->kode_MAK,
                         ],
                         'required' => false,
                         'mode' => 'sk',
@@ -1480,8 +1487,9 @@
      ============================================================== -->
 <div class="modal fade" id="uploadScheduleOfficersModal" tabindex="-1" aria-labelledby="uploadScheduleOfficersModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
-            <div class="modal-header border-bottom py-3 px-4 bg-light">
+        <form id="importScheduleOfficersExcelForm" action="{{ route('admin.schedules.officers.import-excel', $schedule) }}" method="POST" enctype="multipart/form-data" class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden; max-height: 90vh; display: flex; flex-direction: column;">
+            @csrf
+            <div class="modal-header border-bottom flex-shrink-0 py-3 px-4 bg-light">
                 <div class="d-flex align-items-center gap-2">
                     <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-success" style="width: 34px; height: 34px;">
                         <i class="bi bi-file-earmark-arrow-up-fill"></i>
@@ -1500,10 +1508,7 @@
                     <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
             </div>
-
-            <form id="importScheduleOfficersExcelForm" action="{{ route('admin.schedules.officers.import-excel', $schedule) }}" method="POST" enctype="multipart/form-data">
-                @csrf
-                <div class="modal-body p-4">
+            <div class="modal-body p-4" style="flex: 1 1 auto; overflow-y: auto; min-height: 0;">
                     <div class="alert alert-info py-2.5 px-3 mb-3 rounded-3 small d-flex align-items-start gap-2">
                         <i class="bi bi-info-circle-fill text-primary fs-6 mt-0.5 flex-shrink-0"></i>
                         <div>
@@ -1555,7 +1560,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">
+                <div class="modal-footer bg-light border-top flex-shrink-0 py-2.5 px-4 d-flex justify-content-between align-items-center">
                     <span class="small text-muted">Data daftar petugas pada agenda ini akan diperbarui sesuai isi Excel.</span>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
@@ -1564,8 +1569,7 @@
                         </button>
                     </div>
                 </div>
-            </form>
-        </div>
+        </form>
     </div>
 </div>
 @endif
@@ -1742,23 +1746,30 @@
             );
         }
         const destInput = document.getElementById('officer_destination_location');
+        const destHint = document.getElementById('modalOfficerResolvedDestHint');
+        if (destHint) {
+            destHint.textContent = resolvedDest || @json($schedule->destination_location ?: ($schedule->location ?: 'Wilayah Tugas'));
+        }
         if (destInput) {
-            destInput.value = officer.destination_location || resolvedDest || '';
+            destInput.value = officer.destination_location || '';
+            destInput.placeholder = resolvedDest
+                ? ('Otomatis sesuai Wilayah Tugas: ' + resolvedDest)
+                : 'Kosongkan untuk mengikuti lokasi jadwal / wilayah tugas kegiatan';
         }
         if (document.getElementById('officer_is_active')) {
             document.getElementById('officer_is_active').checked = !!officer.is_active;
         }
-        const skNumInput = document.getElementById('officer_sk_number');
-        const skDateInput = document.getElementById('officer_sk_date');
-        const skSubjInput = document.getElementById('officer_sk_subject');
-        const skLinkInput = document.getElementById('officer_sk_document_link');
-        if (skNumInput) skNumInput.value = officer.sk_number || '';
-        if (skDateInput) skDateInput.value = officer.sk_date ? String(officer.sk_date).substring(0, 10) : '';
-        if (skSubjInput) skSubjInput.value = officer.sk_subject || '';
-        if (skLinkInput) skLinkInput.value = officer.sk_document_link || '';
+        const stNumInput = document.getElementById('officer_st_number');
+        const stDateInput = document.getElementById('officer_st_date');
+        const stSubjInput = document.getElementById('officer_st_subject');
+        const stLinkInput = document.getElementById('officer_st_document_link');
+        if (stNumInput) stNumInput.value = officer.st_number || '';
+        if (stDateInput) stDateInput.value = officer.st_date ? String(officer.st_date).substring(0, 10) : '';
+        if (stSubjInput) stSubjInput.value = officer.st_subject || '';
+        if (stLinkInput) stLinkInput.value = officer.st_document_link || '';
 
         syncOfficerBasisRequired();
-        syncOfficerSkLinkPreview();
+        syncOfficerStLinkPreview();
 
         const modal = new bootstrap.Modal(document.getElementById('editOfficerQuotaModal'));
         modal.show();
@@ -1768,11 +1779,11 @@
         const quotaVal = parseInt(document.getElementById('officer_perjadin_quota')?.value || '0', 10) || 0;
         const isRequired = quotaVal >= 1;
 
-        document.querySelectorAll('.officer-sk-required-mark').forEach(el => {
+        document.querySelectorAll('.officer-st-required-mark').forEach(el => {
             el.classList.toggle('d-none', !isRequired);
         });
 
-        ['officer_sk_number', 'officer_sk_date', 'officer_sk_subject'].forEach(id => {
+        ['officer_st_number', 'officer_st_date', 'officer_st_subject'].forEach(id => {
             const inp = document.getElementById(id);
             if (inp) {
                 inp.required = isRequired;
@@ -1780,12 +1791,12 @@
         });
     }
 
-    function syncOfficerSkLinkPreview() {
-        const skLinkInput = document.getElementById('officer_sk_document_link');
-        const previewBtn = document.getElementById('officer_sk_link_preview');
-        if (!skLinkInput || !previewBtn) return;
+    function syncOfficerStLinkPreview() {
+        const stLinkInput = document.getElementById('officer_st_document_link');
+        const previewBtn = document.getElementById('officer_st_link_preview');
+        if (!stLinkInput || !previewBtn) return;
 
-        const val = (skLinkInput.value || '').trim();
+        const val = (stLinkInput.value || '').trim();
         if (/^https?:\/\//i.test(val)) {
             previewBtn.href = val;
             previewBtn.classList.remove('d-none');
@@ -1883,7 +1894,7 @@
                 if (item.perjadin_unit === 'OP' && item.daily_allowance !== null && item.daily_allowance !== undefined) {
                     costParts.push('Harian Rp ' + Number(item.daily_allowance).toLocaleString('id-ID'));
                 }
-                const skText = [item.sk_number, item.sk_date, item.sk_subject].filter(Boolean).join(' • ') || '-';
+                const stText = [item.st_number || item.sk_number, item.st_date || item.sk_date, item.st_subject || item.sk_subject].filter(Boolean).join(' • ') || '-';
                 const statusBadge = item.is_matched
                     ? '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">Cocok</span>'
                     : '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">User Tidak Ditemukan</span>';
@@ -1902,7 +1913,7 @@
                         <div class="text-muted" style="font-size: 0.68rem;">${escapeOfficerExcelHtml(costParts.join(' | ') || '-')}</div>
                     </td>
                     <td>${escapeOfficerExcelHtml(item.destination_location || '-')}</td>
-                    <td style="max-width: 200px;"><div class="text-truncate" title="${escapeOfficerExcelHtml(skText)}">${escapeOfficerExcelHtml(skText)}</div></td>
+                    <td style="max-width: 200px;"><div class="text-truncate" title="${escapeOfficerExcelHtml(stText)}">${escapeOfficerExcelHtml(stText)}</div></td>
                     <td class="text-center">${statusBadge}</td>
                 `;
                 tbody.appendChild(tr);

@@ -158,6 +158,7 @@ class Schedule extends Model
         'sk_date',
         'sk_subject',
         'sk_document_link',
+        'kode_MAK',
     ];
 
     protected function casts(): array
@@ -372,7 +373,7 @@ class Schedule extends Model
         $numPart = $skNum !== '' ? " Nomor {$skNum}" : '';
         $datePart = $skDateFormatted !== null ? " Tanggal {$skDateFormatted}" : '';
 
-        return "Surat Tugas Kepala Badan Pusat Statistik Kabupaten Kolaka Utara{$numPart}{$datePart}.";
+        return "Surat Keputusan Kepala Badan Pusat Statistik Kabupaten Kolaka Utara{$numPart}{$datePart}.";
     }
 
     public function getRouteLocationLabelAttribute(): string
@@ -480,10 +481,14 @@ class Schedule extends Model
                 'destination_location' => $this->resolvedDestinationSummary('Kabupaten Kolaka Utara'),
                 'transport_cost' => $this->transport_cost,
                 'daily_allowance' => $this->daily_allowance,
-                'sk_number' => null,
-                'sk_date' => null,
-                'sk_subject' => null,
-                'sk_document_link' => null,
+                'st_number' => null,
+                'st_date' => null,
+                'st_subject' => null,
+                'st_document_link' => null,
+                'sk_number' => $this->sk_number,
+                'sk_date' => $this->sk_date?->format('Y-m-d'),
+                'sk_subject' => $this->sk_subject,
+                'sk_document_link' => $this->sk_document_link,
             ];
         }
 
@@ -508,6 +513,10 @@ class Schedule extends Model
             'destination_location' => $currentSlot?->resolvedDestinationLocation() ?? $this->resolvedDestinationSummary('Kabupaten Kolaka Utara'),
             'transport_cost' => $currentSlot?->resolvedTransportCost() ?? $this->transport_cost,
             'daily_allowance' => $currentSlot?->resolvedDailyAllowance() ?? $this->daily_allowance,
+            'st_number' => $currentSlot?->st_number,
+            'st_date' => $currentSlot?->st_date?->format('Y-m-d'),
+            'st_subject' => $currentSlot?->st_subject,
+            'st_document_link' => $currentSlot?->st_document_link,
             'sk_number' => $currentSlot?->sk_number ?: $this->sk_number,
             'sk_date' => ($currentSlot?->sk_date ?? $this->sk_date)?->format('Y-m-d'),
             'sk_subject' => $currentSlot?->sk_subject ?: $this->sk_subject,
@@ -615,7 +624,7 @@ class Schedule extends Model
      */
     public static function pendingOfficerSlotsForUser(int $userId): \Illuminate\Support\Collection
     {
-        $schedules = static::with(['assignment.assignmentOfficers', 'scheduleOfficers', 'reports'])
+        $schedules = static::with(['assignment.assignmentOfficers.user', 'scheduleOfficers.user', 'reports'])
             ->where(function ($q) use ($userId) {
                 $q->whereHas('scheduleOfficers', function ($sq) use ($userId) {
                     $sq->where('user_id', $userId)
@@ -715,6 +724,8 @@ class Schedule extends Model
                     $availableFromIso = $execDateIso ?: $schedStartIso;
                     $canSubmitByDate = ($availableFromIso === null) || ($todayIso >= $availableFromIso);
 
+                    $stDateObj = $slot->st_date;
+                    $stDateIso = $stDateObj ? $stDateObj->format('Y-m-d') : null;
                     $skDateObj = $slot->sk_date ?? $sched->sk_date;
                     $skDateIso = $skDateObj ? $skDateObj->format('Y-m-d') : null;
 
@@ -747,6 +758,11 @@ class Schedule extends Model
                         'available_from_iso' => $availableFromIso,
                         'available_from_label' => $availableFromIso ? \Carbon\Carbon::parse($availableFromIso)->locale('id')->translatedFormat('d M Y') : '-',
                         'can_submit_by_date' => $canSubmitByDate,
+                        'st_number' => $slot->st_number,
+                        'st_date' => $stDateObj ? $stDateObj->locale('id')->translatedFormat('d M Y') : null,
+                        'st_date_iso' => $stDateIso,
+                        'st_subject' => $slot->st_subject,
+                        'st_document_link' => $slot->st_document_link,
                         'sk_number' => $slot->sk_number ?: $sched->sk_number,
                         'sk_date' => $skDateObj ? $skDateObj->locale('id')->translatedFormat('d M Y') : null,
                         'sk_date_iso' => $skDateIso,

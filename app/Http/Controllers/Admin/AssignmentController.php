@@ -324,7 +324,11 @@ class AssignmentController extends Controller
     {
         $title = $assignment->title;
         $id = $assignment->id;
-        $assignment->delete();
+
+        DB::transaction(function () use ($assignment) {
+            $assignment->assignmentOfficers()->delete();
+            $assignment->forceDelete();
+        });
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->delete('assignments', $id, true);
@@ -333,10 +337,10 @@ class AssignmentController extends Controller
         ActivityLog::log(
             'delete',
             'assignments',
-            "Menghapus kegiatan: {$title}."
+            "Menghapus permanen kegiatan: {$title}."
         );
 
-        return redirect()->route('admin.assignments.index')->with('success', "Kegiatan '{$title}' berhasil dihapus.");
+        return redirect()->route('admin.assignments.index')->with('success', "Kegiatan '{$title}' berhasil dihapus permanen.");
     }
 
     /**
@@ -443,15 +447,18 @@ class AssignmentController extends Controller
                 break;
 
             case 'delete':
-                foreach ($assignments as $assignment) {
-                    $id = $assignment->id;
-                    $assignment->delete();
-                    if ($this->sheetService->isConfigured()) {
-                        $this->sheetService->delete('assignments', $id, true);
+                DB::transaction(function () use ($assignments, &$affectedCount) {
+                    foreach ($assignments as $assignment) {
+                        $id = $assignment->id;
+                        $assignment->assignmentOfficers()->delete();
+                        $assignment->forceDelete();
+                        if ($this->sheetService->isConfigured()) {
+                            $this->sheetService->delete('assignments', $id, true);
+                        }
+                        $affectedCount++;
                     }
-                    $affectedCount++;
-                }
-                $msg = "Sebanyak {$affectedCount} kegiatan berhasil dihapus.";
+                });
+                $msg = "Sebanyak {$affectedCount} kegiatan berhasil dihapus permanen.";
                 break;
 
             case 'assign_officers':

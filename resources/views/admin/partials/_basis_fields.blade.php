@@ -28,7 +28,7 @@
                 <label class="form-label small fw-semibold text-secondary" for="{{ $prefix }}_sk_subject">Perihal Surat Keputusan @if(!empty($required)) <span class="text-danger">*</span> @endif</label>
                 <textarea id="{{ $prefix }}_sk_subject" name="sk_subject" class="form-control" rows="2" maxlength="1000" placeholder="Tuliskan perihal Surat Keputusan..." @if(!empty($required)) required @endif>{{ $defaults['sk_subject'] ?? '' }}</textarea>
             </div>
-            <div>
+            <div class="mb-2">
                 <label class="form-label small fw-semibold text-secondary" for="{{ $prefix }}_sk_document_link">2c. Link Surat Keputusan</label>
                 <div class="input-group">
                     <span class="input-group-text bg-white text-primary">
@@ -41,6 +41,18 @@
                 </div>
                 <div class="form-text small" style="font-size: 0.72rem;">
                     Tautan dokumen Surat Keputusan (mis. Google Drive) untuk referensi admin &amp; petugas.
+                </div>
+            </div>
+            <div>
+                <label class="form-label small fw-semibold text-secondary" for="{{ $prefix }}_kode_MAK">3. Kode MAK</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white text-primary">
+                        <i class="bi bi-upc-scan"></i>
+                    </span>
+                    <input type="text" id="{{ $prefix }}_kode_MAK" name="kode_MAK" class="form-control font-monospace" maxlength="100" value="{{ $defaults['kode_MAK'] ?? '' }}" placeholder="Contoh: 054.01.GG.2902.BMA.006.532.524113">
+                </div>
+                <div class="form-text small" style="font-size: 0.72rem;">
+                    Kode Mata Anggaran Kegiatan (MAK) khusus agenda jadwal ini untuk ditarik ke Kuitansi Perjadin.
                 </div>
             </div>
         @else

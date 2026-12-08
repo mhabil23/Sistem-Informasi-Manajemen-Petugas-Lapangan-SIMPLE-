@@ -10,6 +10,7 @@ use App\Models\OfficerReport;
 use App\Models\Schedule;
 use App\Models\User;
 use App\Services\GoogleSheetService;
+use App\Services\NominatifExcelExporter;
 use App\Services\SimpleExcelParser;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -152,8 +153,15 @@ class ReportController extends Controller
 
         $officers = User::fieldStaff()->where('status', 'active')->orderBy('name')->get();
         $assignments = Assignment::orderBy('title')->get();
-        $agendas = Schedule::orderBy('start_time', 'desc')->get();
+        $agendas = Schedule::with('assignment')->orderBy('start_time', 'desc')->get();
         $basisSettings = OfficerReport::getMasterBasisSettings();
+        $pegawaiSigners = User::getPegawaiSigners();
+        $savedNominatifBatches = $this->resolveSavedNominatifBatchesForView();
+        $readyNominatifCount = $this->buildFilteredReportQuery($request)
+            ->where('status', 'approved')
+            ->get()
+            ->filter(fn (OfficerReport $r) => $r->is_nominatif_marked)
+            ->count();
 
         return view('admin.reports.index', compact(
             'reports',
@@ -170,7 +178,10 @@ class ReportController extends Controller
             'officers',
             'assignments',
             'agendas',
-            'basisSettings'
+            'basisSettings',
+            'pegawaiSigners',
+            'savedNominatifBatches',
+            'readyNominatifCount'
         ));
     }
 
@@ -192,7 +203,7 @@ class ReportController extends Controller
             return collect();
         }
 
-        $schedulesQuery = Schedule::with(['assignment.assignmentOfficers', 'scheduleOfficers.user', 'officer'])
+        $schedulesQuery = Schedule::with(['assignment.assignmentOfficers.user', 'scheduleOfficers.user', 'officer'])
             ->orderByDesc('start_time');
 
         if ($scheduleId) {
@@ -292,6 +303,7 @@ class ReportController extends Controller
 
                     $slotUser = $slot->user;
                     $destLoc = (string) ($slot->resolvedDestinationLocation($sched) ?? '');
+                    $stNum = trim((string) ($slot->st_number ?? ''));
                     $skNum = trim((string) ($slot->sk_number ?: ($sched->sk_number ?? '')));
 
                     if ($search !== '') {
@@ -302,6 +314,7 @@ class ReportController extends Controller
                             $sched->title,
                             $sched->assignment?->title,
                             $destLoc,
+                            $stNum,
                             $skNum,
                         ])));
                         if (!str_contains($haystack, strtolower($search))) {
@@ -322,6 +335,9 @@ class ReportController extends Controller
                         'transport_cost' => $slot->resolvedTransportCost($sched),
                         'daily_allowance' => $slot->resolvedDailyAllowance($sched),
                         'destination_location' => $destLoc,
+                        'st_number' => $stNum !== '' ? $stNum : null,
+                        'st_date' => $slot->st_date,
+                        'st_subject' => $slot->st_subject,
                         'sk_number' => $skNum !== '' ? $skNum : null,
                         'sk_date' => $slot->sk_date ?? $sched->sk_date,
                         'sk_subject' => $slot->sk_subject ?: $sched->sk_subject,
@@ -371,7 +387,7 @@ class ReportController extends Controller
 
     public function downloadPdf(OfficerReport $report)
     {
-        $report->load(['user', 'assignment', 'attachments']);
+        $report->load(['user', 'assignment', 'schedule.scheduleOfficers', 'attachments']);
 
         $pdf = Pdf::loadView('pdf.officer_report', compact('report'))->setPaper('a4', 'portrait');
         $filename = 'Laporan-Perjalanan-Dinas-' . str_replace(['/', '\\'], '-', $report->report_number ?: ('LAP-' . $report->id)) . '.pdf';
@@ -381,7 +397,7 @@ class ReportController extends Controller
 
     public function previewPdf(OfficerReport $report)
     {
-        $report->load(['user', 'assignment', 'attachments']);
+        $report->load(['user', 'assignment', 'schedule.scheduleOfficers', 'attachments']);
 
         $pdf = Pdf::loadView('pdf.officer_report', compact('report'))->setPaper('a4', 'portrait');
         $filename = 'Laporan-Perjalanan-Dinas-' . str_replace(['/', '\\'], '-', $report->report_number ?: ('LAP-' . $report->id)) . '.pdf';
@@ -448,7 +464,7 @@ class ReportController extends Controller
             'id_type' => $validated['id_type'] ?? ($report->id_type ?? 'NIK'),
             'officer_nip' => $validated['officer_nip'] ?? $report->officer_nip,
             'officer_rank' => $validated['officer_rank'] ?? $report->officer_rank,
-            'officer_position' => $validated['officer_position'] ?? $report->officer_position,
+            'officer_position' => User::normalizePosition($validated['officer_position'] ?? $report->officer_position, $report->user?->role) ?? $report->resolved_officer_position,
             'basis_dipa' => trim((string) ($validated['basis_dipa'] ?? '')) ?: $report->basis_dipa,
             'st_number' => $stNumber,
             'st_date' => $stDate,
@@ -476,7 +492,7 @@ class ReportController extends Controller
         if (($validated['after_action'] ?? 'save') === 'approve') {
             $report->refresh();
             if ($report->hasMissingRequiredReceipt()) {
-                return back()->with('error', 'Perubahan isi laporan disimpan, namun belum dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.');
+                return back()->with('error', 'Perubahan isi laporan disimpan, namun belum dapat di-ACC karena biaya translok melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.');
             }
             $this->applyApproval($report, $validated['admin_notes'] ?? null, true);
 
@@ -555,12 +571,18 @@ class ReportController extends Controller
         ]);
 
         if ($report->hasMissingRequiredReceipt()) {
-            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan. Silakan lengkapi di menu Edit terlebih dahulu.");
+            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena biaya translok melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan. Silakan lengkapi di menu Edit terlebih dahulu.");
         }
 
         $this->applyApproval($report, $validated['admin_notes'] ?? null);
+        $this->flashReadyNominatifBatches([$report->id]);
 
-        return back()->with('success', "Laporan '{$report->activity_title}' telah di-ACC (Disetujui). Petugas sekarang dapat mengunduh PDF resmi.");
+        $msg = "Laporan '{$report->activity_title}' telah di-ACC (Disetujui). Petugas sekarang dapat mengunduh PDF resmi.";
+        if ($report->is_nominatif_marked) {
+            $msg .= ' Laporan bertanda Nominatif kini siap diunduh lewat tombol Download Daftar Nominatif.';
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function review(Request $request, OfficerReport $report)
@@ -577,7 +599,7 @@ class ReportController extends Controller
         ]);
 
         if ($validated['status'] === 'approved' && $report->hasMissingRequiredReceipt()) {
-            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena total pengeluaran melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.");
+            return back()->with('error', "Laporan '{$report->activity_title}' tidak dapat di-ACC karena biaya translok melebihi Rp 170.000 dan bukti nota/kuitansi belum dilampirkan.");
         }
 
         $stNumber = array_key_exists('st_number', $validated) ? trim((string) $validated['st_number']) : $report->st_number;
@@ -621,6 +643,9 @@ class ReportController extends Controller
             AdminNotification::markReadForReport($report->id);
             $report->notifyOfficerDecision(Auth::id());
         }
+        if ($validated['status'] === 'approved') {
+            $this->flashReadyNominatifBatches([$report->id]);
+        }
 
         ActivityLog::log(
             'review',
@@ -635,8 +660,7 @@ class ReportController extends Controller
     {
         $title = $report->activity_title;
         $id = $report->id;
-        AdminNotification::where('report_id', $id)->delete();
-        $report->delete();
+        $report->forceDeleteWithCleanup();
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->delete('officer_reports', $id, true);
@@ -645,10 +669,10 @@ class ReportController extends Controller
         ActivityLog::log(
             'delete',
             'reports',
-            "Menghapus laporan kegiatan: {$title}."
+            "Menghapus permanen laporan kegiatan: {$title}."
         );
 
-        return back()->with('success', "Laporan '{$title}' berhasil dihapus.");
+        return back()->with('success', "Laporan '{$title}' berhasil dihapus permanen dari database.");
     }
 
     /**
@@ -657,7 +681,7 @@ class ReportController extends Controller
     public function bulkAction(Request $request)
     {
         $validated = $request->validate([
-            'action' => ['required', Rule::in(['approve', 'delete'])],
+            'action' => ['required', Rule::in(['approve', 'delete', 'unmark_nominatif'])],
             'report_ids' => ['required', 'array', 'min:1'],
             'report_ids.*' => ['integer', 'exists:officer_reports,id'],
         ], [
@@ -674,31 +698,45 @@ class ReportController extends Controller
         switch ($action) {
             case 'approve':
                 $skippedReceiptCount = 0;
+                $approvedIds = [];
                 foreach ($reports as $report) {
                     if ($report->hasMissingRequiredReceipt()) {
                         $skippedReceiptCount++;
                         continue;
                     }
                     $this->applyApproval($report);
+                    $approvedIds[] = $report->id;
                     $affectedCount++;
                 }
+                $this->flashReadyNominatifBatches($approvedIds);
                 $msg = "Sebanyak {$affectedCount} laporan perjalanan dinas berhasil di-ACC (Disetujui)!";
                 if ($skippedReceiptCount > 0) {
-                    $msg .= " ({$skippedReceiptCount} laporan dilewati karena pengeluaran > Rp 170.000 belum melampirkan bukti nota/kuitansi).";
+                    $msg .= " ({$skippedReceiptCount} laporan dilewati karena biaya translok > Rp 170.000 belum melampirkan bukti nota/kuitansi).";
                 }
                 break;
 
             case 'delete':
                 foreach ($reports as $report) {
                     $id = $report->id;
-                    AdminNotification::where('report_id', $id)->delete();
-                    $report->delete();
+                    $report->forceDeleteWithCleanup();
                     if ($this->sheetService->isConfigured()) {
                         $this->sheetService->delete('officer_reports', $id, true);
                     }
                     $affectedCount++;
                 }
-                $msg = "Sebanyak {$affectedCount} laporan perjalanan dinas berhasil dihapus.";
+                $msg = "Sebanyak {$affectedCount} laporan perjalanan dinas berhasil dihapus permanen dari database.";
+                break;
+
+            case 'unmark_nominatif':
+                $affectedCount = OfficerReport::unmarkNominatifIds($reportIds);
+                ActivityLog::log(
+                    'update',
+                    'reports',
+                    "Membatalkan status Nominatif pada {$affectedCount} laporan perjadin terpilih."
+                );
+                $msg = $affectedCount > 0
+                    ? "Tanda Nominatif pada {$affectedCount} laporan berhasil dibatalkan. Silakan pilih ulang jika ingin generate ulang Daftar Nominatif."
+                    : 'Laporan yang dipilih memang belum bertanda Nominatif.';
                 break;
         }
 
@@ -826,6 +864,537 @@ class ReportController extends Controller
     }
 
     /**
+     * Validasi payload Daftar Nominatif untuk simpan draft/tanda maupun ekspor Excel.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateNominatifPayload(Request $request): array
+    {
+        return $request->validate([
+            'batch_id' => ['nullable', 'string', 'max:64'],
+            'schedule_id' => ['nullable', 'integer'],
+            'report_ids' => ['required', 'array', 'min:1'],
+            'report_ids.*' => ['integer', 'exists:officer_reports,id'],
+            'title_text' => ['required', 'string', 'max:500'],
+            'st_text' => ['nullable', 'string', 'max:500'],
+            'program_text' => ['nullable', 'string', 'max:300'],
+            'kegiatan_text' => ['nullable', 'string', 'max:300'],
+            'kro_text' => ['nullable', 'string', 'max:300'],
+            'ro_text' => ['nullable', 'string', 'max:300'],
+            'komponen_text' => ['nullable', 'string', 'max:300'],
+            'sub_komponen_text' => ['nullable', 'string', 'max:300'],
+            'akun_text' => ['nullable', 'string', 'max:300'],
+            'bulan_text' => ['nullable', 'string', 'max:100'],
+            'kabupaten_text' => ['nullable', 'string', 'max:150'],
+            'mak_code' => ['nullable', 'string', 'max:100'],
+            'nomor_daftar' => ['nullable', 'string', 'max:100'],
+            'signing_place_date' => ['nullable', 'string', 'max:150'],
+            'treasurer_name' => ['nullable', 'string', 'max:150'],
+            'treasurer_nip' => ['nullable', 'string', 'max:50'],
+            'ppk_name' => ['nullable', 'string', 'max:150'],
+            'ppk_nip' => ['nullable', 'string', 'max:50'],
+            'maker_name' => ['nullable', 'string', 'max:150'],
+            'maker_nip' => ['nullable', 'string', 'max:50'],
+            'rows' => ['nullable', 'array'],
+            'rows.*.name' => ['nullable', 'string', 'max:255'],
+            'rows.*.rate' => ['nullable', 'numeric', 'min:0'],
+            'rows.*.qty' => ['nullable', 'integer', 'min:1'],
+            'rows.*.pph' => ['nullable', 'numeric', 'min:0'],
+            'rows.*.bank_name' => ['nullable', 'string', 'max:100'],
+            'rows.*.bank_account' => ['nullable', 'string', 'max:100'],
+        ], [
+            'report_ids.required' => 'Pilih minimal 1 laporan perjadin terlebih dahulu untuk dimasukkan ke Daftar Nominatif.',
+            'report_ids.min' => 'Pilih minimal 1 laporan perjadin terlebih dahulu.',
+            'title_text.required' => 'Judul Daftar Nominatif wajib diisi.',
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @return array<string, string>
+     */
+    private function buildNominatifMeta(array $validated): array
+    {
+        return [
+            'title_text' => trim((string) $validated['title_text']),
+            'st_text' => trim((string) ($validated['st_text'] ?? '')),
+            'program_text' => trim((string) ($validated['program_text'] ?? '')),
+            'kegiatan_text' => trim((string) ($validated['kegiatan_text'] ?? '')),
+            'kro_text' => trim((string) ($validated['kro_text'] ?? '')),
+            'ro_text' => trim((string) ($validated['ro_text'] ?? '')),
+            'komponen_text' => trim((string) ($validated['komponen_text'] ?? '')),
+            'sub_komponen_text' => trim((string) ($validated['sub_komponen_text'] ?? '')),
+            'akun_text' => trim((string) ($validated['akun_text'] ?? '')),
+            'bulan_text' => trim((string) ($validated['bulan_text'] ?? '')),
+            'kabupaten_text' => trim((string) ($validated['kabupaten_text'] ?? 'Kolaka Utara')),
+            'mak_code' => trim((string) ($validated['mak_code'] ?? '')),
+            'nomor_daftar' => trim((string) ($validated['nomor_daftar'] ?? '')),
+            'signing_place_date' => trim((string) ($validated['signing_place_date'] ?? ('Lasusua, ' . now()->locale('id')->translatedFormat('j F Y')))),
+            'treasurer_name' => trim((string) ($validated['treasurer_name'] ?? 'Nasrullah, A.Md.Stat.')),
+            'treasurer_nip' => trim((string) ($validated['treasurer_nip'] ?? '199406092022031007')),
+            'ppk_name' => trim((string) ($validated['ppk_name'] ?? 'Hidayatullah, SE')),
+            'ppk_nip' => trim((string) ($validated['ppk_nip'] ?? '198510292011011009')),
+            'maker_name' => trim((string) ($validated['maker_name'] ?? (Auth::user()?->name ?? ''))),
+            'maker_nip' => trim((string) ($validated['maker_nip'] ?? (Auth::user()?->nik ?? ''))),
+        ];
+    }
+
+    /**
+     * @param array<int|string, mixed> $rawRows
+     * @return array<int, array<string, mixed>>
+     */
+    private function normalizeNominatifRowOverrides(array $rawRows): array
+    {
+        $normalized = [];
+        foreach ($rawRows as $id => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $rid = (int) $id;
+            if ($rid <= 0) {
+                continue;
+            }
+            $normalized[$rid] = [
+                'name' => trim((string) ($row['name'] ?? '')),
+                'rate' => isset($row['rate']) && $row['rate'] !== '' ? (int) round((float) $row['rate']) : null,
+                'qty' => isset($row['qty']) && $row['qty'] !== '' ? max(1, (int) $row['qty']) : 1,
+                'pph' => isset($row['pph']) && $row['pph'] !== '' ? (int) round((float) $row['pph']) : 0,
+                'bank_name' => trim((string) ($row['bank_name'] ?? '')),
+                'bank_account' => trim((string) ($row['bank_account'] ?? '')),
+            ];
+        }
+
+        return $normalized;
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, OfficerReport> $reports
+     * @param array<int, array<string, mixed>> $rowOverrides
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildNominatifExcelRows($reports, array $rowOverrides): array
+    {
+        $excelRows = [];
+        foreach ($reports as $rep) {
+            $override = is_array($rowOverrides[$rep->id] ?? null) ? $rowOverrides[$rep->id] : [];
+            $excelRows[] = [
+                'name' => trim((string) ($override['name'] ?? '')) !== '' ? trim((string) $override['name']) : $rep->resolved_officer_name,
+                'rate' => isset($override['rate']) && $override['rate'] !== '' && $override['rate'] !== null
+                    ? (int) round((float) $override['rate'])
+                    : (int) $rep->total_expense,
+                'qty' => isset($override['qty']) && $override['qty'] !== '' ? max(1, (int) $override['qty']) : 1,
+                'pph' => isset($override['pph']) && $override['pph'] !== '' ? (int) round((float) $override['pph']) : 0,
+                'bank_name' => trim((string) ($override['bank_name'] ?? '')),
+                'bank_account' => trim((string) ($override['bank_account'] ?? '')),
+            ];
+        }
+
+        return $excelRows;
+    }
+
+    private function streamNominatifWorkbook(NominatifExcelExporter $exporter, array $meta, array $excelRows)
+    {
+        $baseTmpPath = tempnam(sys_get_temp_dir(), 'nom_perjadin_');
+        if ($baseTmpPath === false) {
+            throw new \RuntimeException('Tidak dapat membuat file sementara Excel.');
+        }
+        $tmpPath = $baseTmpPath . '.xlsx';
+        @unlink($baseTmpPath);
+        $exporter->export($tmpPath, $meta, $excelRows);
+
+        $slug = \Illuminate\Support\Str::slug(mb_substr((string) ($meta['title_text'] ?? 'Perjadin'), 0, 40), '_');
+        $fileName = 'Daftar_Nominatif_' . ($slug ?: 'Perjadin') . '_' . now()->format('Ymd_His') . '.xlsx';
+
+        return response()->download($tmpPath, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function resolveSavedNominatifBatchesForView(): array
+    {
+        $rawBatches = OfficerReport::getSavedNominatifBatches();
+        if (empty($rawBatches)) {
+            return [];
+        }
+
+        $allIds = [];
+        foreach ($rawBatches as $batch) {
+            foreach (($batch['report_ids'] ?? []) as $rid) {
+                $allIds[(int) $rid] = true;
+            }
+        }
+        $reportsById = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers'])
+            ->whereIn('id', array_keys($allIds))
+            ->get()
+            ->keyBy('id');
+
+        $enriched = [];
+        foreach ($rawBatches as $batch) {
+            $members = [];
+            $readyCount = 0;
+            $pendingAccCount = 0;
+            $unmarkedCount = 0;
+
+            foreach (($batch['report_ids'] ?? []) as $rid) {
+                $rep = $reportsById->get((int) $rid);
+                if (!$rep) {
+                    continue;
+                }
+                $isApproved = $rep->status === 'approved';
+                $isMarked = $rep->is_nominatif_marked;
+                if ($isApproved && $isMarked) {
+                    $readyCount++;
+                } elseif (!$isApproved && $isMarked) {
+                    $pendingAccCount++;
+                } else {
+                    $unmarkedCount++;
+                }
+
+                $members[] = [
+                    'id' => $rep->id,
+                    'report_number' => $rep->report_number ?: ('#' . $rep->id),
+                    'name' => $rep->resolved_officer_name,
+                    'status' => $rep->status,
+                    'status_label' => $rep->status_label,
+                    'is_approved' => $isApproved,
+                    'is_nominatif_marked' => $isMarked,
+                    'total_expense' => (int) $rep->total_expense,
+                    'activity_date' => $rep->activity_date ? $rep->activity_date->format('Y-m-d') : '',
+                    'activity_title' => $rep->activity_title,
+                ];
+            }
+
+            if (empty($members)) {
+                continue;
+            }
+
+            $enriched[] = array_merge($batch, [
+                'members' => $members,
+                'total_count' => count($members),
+                'ready_count' => $readyCount,
+                'pending_acc_count' => $pendingAccCount,
+                'unmarked_count' => $unmarkedCount,
+            ]);
+        }
+
+        return $enriched;
+    }
+
+    /**
+     * @param array<int, int> $approvedReportIds
+     */
+    private function flashReadyNominatifBatches(array $approvedReportIds): void
+    {
+        if (empty($approvedReportIds)) {
+            return;
+        }
+
+        $ready = OfficerReport::findReadyNominatifBatchesForReportIds($approvedReportIds);
+        if (empty($ready)) {
+            return;
+        }
+
+        $batchesWithUrls = array_map(fn (array $b) => array_merge($b, [
+            'download_url' => route('admin.reports.nominatif.download-batch', $b['id']),
+        ]), $ready);
+
+        session()->flash('nominatif_ready_batches', $batchesWithUrls);
+    }
+
+    /**
+     * Simpan rancangan Daftar Nominatif & tandai laporan terpilih sebagai "Nominatif" (bisa dilakukan sebelum ACC).
+     */
+    public function saveNominatif(Request $request)
+    {
+        $validated = $this->validateNominatifPayload($request);
+        $reportIds = array_values(array_unique(array_map('intval', $validated['report_ids'])));
+        $selectedReports = OfficerReport::whereIn('id', $reportIds)
+            ->orderBy('activity_date')
+            ->orderBy('id')
+            ->get();
+
+        if ($selectedReports->isEmpty()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Laporan perjadin yang dipilih tidak ditemukan.',
+            ], 404);
+        }
+
+        $meta = $this->buildNominatifMeta($validated);
+        $rowOverrides = $this->normalizeNominatifRowOverrides($validated['rows'] ?? []);
+        $batch = OfficerReport::saveNominatifBatch([
+            'id' => $validated['batch_id'] ?? null,
+            'schedule_id' => $validated['schedule_id'] ?? ($selectedReports->first()?->schedule_id),
+            'report_ids' => $selectedReports->pluck('id')->all(),
+            'meta' => $meta,
+            'rows' => $rowOverrides,
+            'created_by' => Auth::id(),
+        ]);
+
+        $readyCount = $selectedReports->where('status', 'approved')->count();
+        $pendingCount = $selectedReports->count() - $readyCount;
+
+        ActivityLog::log(
+            'update',
+            'reports',
+            "Menyimpan Daftar Nominatif '{$meta['title_text']}' ({$selectedReports->count()} laporan, {$readyCount} sudah ACC)."
+        );
+
+        $msg = $readyCount > 0
+            ? "Daftar Nominatif tersimpan & {$selectedReports->count()} laporan ditandai Nominatif ({$readyCount} sudah ACC siap download, {$pendingCount} menunggu ACC)."
+            : "Daftar Nominatif tersimpan & {$selectedReports->count()} laporan ditandai Nominatif. File Excel otomatis aktif & siap diunduh setelah laporan di-ACC.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'batch_id' => $batch['id'],
+                'ready_count' => $readyCount,
+                'pending_acc_count' => $pendingCount,
+                'download_url' => $readyCount > 0 ? route('admin.reports.nominatif.download-batch', $batch['id']) : null,
+                'message' => $msg,
+            ]);
+        }
+
+        return back()->with('success', $msg);
+    }
+
+    /**
+     * Generate & download Excel Daftar Nominatif Perjadin (.xlsx) hanya untuk laporan yang sudah berstatus ACC + Nominatif.
+     */
+    public function exportNominatifExcel(Request $request, NominatifExcelExporter $exporter)
+    {
+        $validated = $this->validateNominatifPayload($request);
+        $reportIds = array_values(array_unique(array_map('intval', $validated['report_ids'])));
+        $selectedReports = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers'])
+            ->whereIn('id', $reportIds)
+            ->orderBy('activity_date')
+            ->orderBy('id')
+            ->get();
+
+        if ($selectedReports->isEmpty()) {
+            return response()->json(['message' => 'Laporan perjadin yang dipilih tidak ditemukan.'], 404);
+        }
+
+        $meta = $this->buildNominatifMeta($validated);
+        $rowOverrides = $this->normalizeNominatifRowOverrides($validated['rows'] ?? []);
+        OfficerReport::saveNominatifBatch([
+            'id' => $validated['batch_id'] ?? null,
+            'schedule_id' => $validated['schedule_id'] ?? ($selectedReports->first()?->schedule_id),
+            'report_ids' => $selectedReports->pluck('id')->all(),
+            'meta' => $meta,
+            'rows' => $rowOverrides,
+            'created_by' => Auth::id(),
+        ]);
+
+        $approvedReports = $selectedReports->filter(fn (OfficerReport $r) => $r->status === 'approved')->values();
+        if ($approvedReports->isEmpty()) {
+            $warnMsg = 'Daftar Nominatif sudah disimpan & laporan ditandai Nominatif, namun belum ada laporan yang berstatus ACC sehingga Excel belum bisa diunduh.';
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'saved' => true, 'message' => $warnMsg], 422);
+            }
+
+            return back()->with('warning', $warnMsg);
+        }
+
+        $excelRows = $this->buildNominatifExcelRows($approvedReports, $rowOverrides);
+
+        ActivityLog::log(
+            'export',
+            'reports',
+            "Men-generate Daftar Nominatif Perjadin ({$approvedReports->count()} laporan berstatus ACC) dan menandai status nominatif."
+        );
+
+        return $this->streamNominatifWorkbook($exporter, $meta, $excelRows);
+    }
+
+    /**
+     * Unduh file Excel dari Daftar Nominatif tersimpan (hanya memasukkan laporan yang sudah ACC & masih bertanda Nominatif).
+     */
+    public function downloadSavedNominatifExcel(string $batchId, NominatifExcelExporter $exporter)
+    {
+        $batch = OfficerReport::findSavedNominatifBatch($batchId);
+        if (!$batch) {
+            return back()->with('error', 'Daftar Nominatif tersimpan tidak ditemukan.');
+        }
+
+        $reportIds = array_values(array_unique(array_map('intval', $batch['report_ids'] ?? [])));
+        $selectedReports = OfficerReport::with(['user', 'assignment', 'schedule.scheduleOfficers'])
+            ->whereIn('id', $reportIds)
+            ->orderBy('activity_date')
+            ->orderBy('id')
+            ->get();
+
+        $readyReports = $selectedReports->filter(
+            fn (OfficerReport $r) => $r->status === 'approved' && $r->is_nominatif_marked
+        )->values();
+
+        if ($readyReports->isEmpty()) {
+            return back()->with('warning', 'Belum ada laporan pada Daftar Nominatif ini yang berstatus ACC dan masih bertanda Nominatif.');
+        }
+
+        $meta = is_array($batch['meta'] ?? null) ? $batch['meta'] : [];
+        $rowOverrides = is_array($batch['rows'] ?? null) ? $batch['rows'] : [];
+        $excelRows = $this->buildNominatifExcelRows($readyReports, $rowOverrides);
+
+        ActivityLog::log(
+            'export',
+            'reports',
+            "Mengunduh Daftar Nominatif tersimpan '" . ($meta['title_text'] ?? $batchId) . "' ({$readyReports->count()} laporan ter-ACC)."
+        );
+
+        return $this->streamNominatifWorkbook($exporter, $meta, $excelRows);
+    }
+
+    /**
+     * Hapus paket Daftar Nominatif tersimpan (dan bersihkan tanda Nominatif eksklusifnya).
+     */
+    public function deleteSavedNominatif(string $batchId)
+    {
+        $deleted = OfficerReport::deleteSavedNominatifBatch($batchId, true);
+        if (!$deleted) {
+            return back()->with('error', 'Daftar Nominatif tersimpan tidak ditemukan.');
+        }
+
+        ActivityLog::log('delete', 'reports', "Menghapus daftar Nominatif tersimpan ({$batchId}).");
+
+        return back()->with('success', 'Daftar Nominatif tersimpan berhasil dihapus.');
+    }
+
+    /**
+     * Unduh Daftar Nominatif (.xlsx) sesuai filter aktif khusus untuk laporan yang bertanda Nominatif & sudah di-ACC.
+     */
+    public function downloadReadyNominatifExcel(Request $request, NominatifExcelExporter $exporter)
+    {
+        $readyReports = $this->buildFilteredReportQuery($request)
+            ->where('status', 'approved')
+            ->orderBy('activity_date')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (OfficerReport $r) => $r->is_nominatif_marked)
+            ->values();
+
+        if ($readyReports->isEmpty()) {
+            return back()->with('warning', 'Belum ada laporan yang terdaftar Nominatif dan telah di-ACC untuk diunduh.');
+        }
+
+        $readyIds = $readyReports->pluck('id')->all();
+        $savedBatches = array_reverse(OfficerReport::getSavedNominatifBatches());
+        $meta = [];
+        $rowOverrides = [];
+
+        foreach ($savedBatches as $batch) {
+            $batchReportIds = array_map('intval', $batch['report_ids'] ?? []);
+            if (empty(array_intersect($readyIds, $batchReportIds))) {
+                continue;
+            }
+            if (!empty($batch['meta']) && is_array($batch['meta'])) {
+                $meta = $batch['meta'];
+            }
+            if (!empty($batch['rows']) && is_array($batch['rows'])) {
+                foreach ($batch['rows'] as $rid => $rowData) {
+                    $rowOverrides[(int) $rid] = $rowData;
+                }
+            }
+        }
+
+        if (empty($meta)) {
+            $meta = $this->buildDefaultNominatifMeta($readyReports);
+        }
+
+        $excelRows = $this->buildNominatifExcelRows($readyReports, $rowOverrides);
+
+        ActivityLog::log(
+            'export',
+            'reports',
+            "Mengunduh Daftar Nominatif ACC ({$readyReports->count()} laporan terdaftar Nominatif & ter-ACC)."
+        );
+
+        return $this->streamNominatifWorkbook($exporter, $meta, $excelRows);
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<int, OfficerReport> $reports
+     * @return array<string, string>
+     */
+    private function buildDefaultNominatifMeta($reports): array
+    {
+        $first = $reports->first();
+        $schedule = $first?->schedule;
+        $activityTitle = $schedule?->title ?: ($first?->assignment?->title ?: ($first?->activity_title ?: 'Kegiatan Lapangan'));
+        $kodeMak = trim((string) ($schedule?->kode_MAK ?? ''));
+        $parts = array_values(array_filter(array_map('trim', explode('.', $kodeMak)), fn ($v) => $v !== ''));
+        $hasFullMak = count($parts) >= 8;
+
+        $program = $hasFullMak ? "{$parts[0]}.{$parts[1]}.{$parts[2]}" : '054.01.GG';
+        $kegiatan = $hasFullMak ? $parts[3] : '2902';
+        $kro = $hasFullMak ? "{$parts[3]}.{$parts[4]}" : '2902.BMA';
+        $ro = $hasFullMak ? "{$parts[3]}.{$parts[4]}.{$parts[5]}" : '2902.BMA.006';
+        $komponen = $hasFullMak ? $parts[6] : '532';
+        $akun = !empty($parts) ? $parts[count($parts) - 1] : '524113';
+
+        $monthName = $schedule?->start_time
+            ? Carbon::parse($schedule->start_time)->locale('id')->translatedFormat('F')
+            : ($first?->activity_date ? Carbon::parse($first->activity_date)->locale('id')->translatedFormat('F') : now()->locale('id')->translatedFormat('F'));
+
+        $stRaw = $reports->map(fn (OfficerReport $r) => $r->resolved_st_text)->first(fn ($t) => trim((string) $t) !== '') ?? '';
+
+        return [
+            'title_text' => "Daftar Penerima Perjalanan Dinas Kegiatan {$activityTitle}",
+            'st_text' => $stRaw !== '' ? 'Sesuai ' . rtrim($stRaw, '.') : '',
+            'program_text' => "({$program}) Program Penyediaan dan Pelayanan Informasi Statistik",
+            'kegiatan_text' => "({$kegiatan}) Penyediaan dan Pengembangan Statistik Distribusi",
+            'kro_text' => "({$kro}) Data dan Informasi Publik",
+            'ro_text' => "({$ro}) Publikasi/Laporan Statistik",
+            'komponen_text' => "({$komponen}) {$activityTitle}",
+            'sub_komponen_text' => '(A) Tanpa Sub Komponen',
+            'akun_text' => "({$akun}) Belanja Perjalanan Dinas Dalam Kota",
+            'bulan_text' => $monthName,
+            'kabupaten_text' => 'Kolaka Utara',
+            'mak_code' => $akun,
+            'nomor_daftar' => '',
+            'signing_place_date' => 'Lasusua, ' . now()->locale('id')->translatedFormat('j F Y'),
+            'treasurer_name' => 'Nasrullah, A.Md.Stat.',
+            'treasurer_nip' => '199406092022031007',
+            'ppk_name' => 'Hidayatullah, SE',
+            'ppk_nip' => '198510292011011009',
+            'maker_name' => Auth::user()?->name ?? '',
+            'maker_nip' => Auth::user()?->nik ?? '',
+        ];
+    }
+
+    /**
+     * Batalkan / hapus tanda "Nominatif" pada laporan terpilih jika admin salah generate Daftar Nominatif.
+     */
+    public function unmarkNominatif(Request $request)
+    {
+        $validated = $request->validate([
+            'report_ids' => ['required', 'array', 'min:1'],
+            'report_ids.*' => ['integer', 'exists:officer_reports,id'],
+        ], [
+            'report_ids.required' => 'Pilih minimal satu laporan untuk membatalkan tanda Nominatif.',
+            'report_ids.min' => 'Pilih minimal satu laporan untuk membatalkan tanda Nominatif.',
+        ]);
+
+        $reportIds = array_values(array_unique(array_map('intval', $validated['report_ids'])));
+        $affectedCount = OfficerReport::unmarkNominatifIds($reportIds);
+
+        ActivityLog::log(
+            'update',
+            'reports',
+            "Membatalkan status Nominatif pada {$affectedCount} laporan perjadin."
+        );
+
+        $msg = $affectedCount > 0
+            ? "Tanda Nominatif pada {$affectedCount} laporan berhasil dibatalkan. Anda dapat memilih ulang dan men-generate Daftar Nominatif kembali."
+            : 'Laporan yang dipilih tidak memiliki tanda Nominatif.';
+
+        return back()->with('success', $msg);
+    }
+
+    /**
      * Pratinjau AJAX unggahan Excel untuk memperbarui laporan yang sudah ada berdasarkan Nomor Laporan.
      */
     public function previewExcel(Request $request)
@@ -859,7 +1428,7 @@ class ReportController extends Controller
             $issues[] = $parsed['unmatched_count'] . ' Nomor Laporan tidak ditemukan di sistem (' . implode(', ', array_slice($parsed['unmatched_numbers'], 0, 5)) . ')';
         }
         if ($parsed['missing_receipt_count'] > 0) {
-            $issues[] = $parsed['missing_receipt_count'] . ' laporan > Rp 170.000 belum memiliki nota untuk di-ACC';
+            $issues[] = $parsed['missing_receipt_count'] . ' laporan dengan biaya translok > Rp 170.000 belum memiliki nota untuk di-ACC';
         }
 
         $message = !empty($issues)
@@ -906,7 +1475,7 @@ class ReportController extends Controller
         }
 
         if ($parsed['missing_receipt_count'] > 0) {
-            return back()->with('error', "Upload dibatalkan karena {$parsed['missing_receipt_count']} laporan dengan total biaya > Rp 170.000 belum memiliki bukti nota sehingga tidak dapat diubah ke status Disetujui.");
+            return back()->with('error', "Upload dibatalkan karena {$parsed['missing_receipt_count']} laporan dengan biaya translok > Rp 170.000 belum memiliki bukti nota sehingga tidak dapat diubah ke status Disetujui.");
         }
 
         $updatedCount = 0;
@@ -935,7 +1504,9 @@ class ReportController extends Controller
                     'officer_name' => $row['has_officer_name'] ? ($row['officer_name'] ?: $report->officer_name) : $report->officer_name,
                     'officer_nip' => $row['has_officer_nip'] ? $row['officer_nip'] : $report->officer_nip,
                     'officer_rank' => $row['has_officer_rank'] ? $row['officer_rank'] : $report->officer_rank,
-                    'officer_position' => $row['has_officer_position'] ? ($row['officer_position'] ?: $report->officer_position) : $report->officer_position,
+                    'officer_position' => $row['has_officer_position']
+                        ? (User::normalizePosition($row['officer_position'] ?: $report->officer_position, $report->user?->role) ?? $report->resolved_officer_position)
+                        : $report->resolved_officer_position,
                     'activity_title' => $row['has_activity_title'] ? ($row['activity_title'] ?: $report->activity_title) : $report->activity_title,
                     'activity_date' => $row['has_activity_date'] && $row['activity_date'] ? $row['activity_date'] : $report->activity_date,
                     'origin_location' => $row['has_origin_location'] ? $row['origin_location'] : $report->origin_location,

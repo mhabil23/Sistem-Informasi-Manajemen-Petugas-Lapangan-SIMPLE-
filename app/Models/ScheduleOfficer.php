@@ -25,6 +25,10 @@ class ScheduleOfficer extends Model
         'destination_location',
         'transport_cost',
         'daily_allowance',
+        'st_number',
+        'st_date',
+        'st_subject',
+        'st_document_link',
         'sk_number',
         'sk_date',
         'sk_subject',
@@ -41,6 +45,7 @@ class ScheduleOfficer extends Model
             'perjadin_quota' => 'integer',
             'transport_cost' => 'integer',
             'daily_allowance' => 'integer',
+            'st_date' => 'date',
             'sk_date' => 'date',
             'is_active' => 'boolean',
         ];
@@ -80,6 +85,108 @@ class ScheduleOfficer extends Model
         return 'OK (≤8 Jam dalam kota)';
     }
 
+    public function resolveMatchingAssignmentOfficer(?Schedule $schedule = null, ?AssignmentOfficer $assignmentOfficer = null): ?AssignmentOfficer
+    {
+        $targetSchedule = $schedule ?? $this->schedule;
+        if (!$targetSchedule?->assignment_id) {
+            return $assignmentOfficer;
+        }
+
+        $normalizeCode = static fn (?string $value): string => preg_replace('/\s+/', '', mb_strtolower(trim((string) $value))) ?? '';
+
+        $officerUser = $this->relationLoaded('user')
+            ? $this->user
+            : ($this->user_id ? User::withTrashed()->find($this->user_id) : null);
+
+        $officerNik = $normalizeCode($officerUser?->nik ?? ($officerUser?->getAttribute('nip') ?? null));
+        $officerSobat = $normalizeCode($officerUser?->sobat_id ?? null);
+
+        if ($assignmentOfficer !== null) {
+            $aoUser = $assignmentOfficer->relationLoaded('user')
+                ? $assignmentOfficer->user
+                : ($assignmentOfficer->user_id ? User::withTrashed()->find($assignmentOfficer->user_id) : null);
+            $aoNik = $normalizeCode($aoUser?->nik ?? ($aoUser?->getAttribute('nip') ?? null));
+            $aoSobat = $normalizeCode($aoUser?->sobat_id ?? null);
+
+            if ($officerNik !== '' && $aoNik === $officerNik) {
+                return $assignmentOfficer;
+            }
+            if ($officerNik === '' && $officerSobat !== '' && $aoSobat === $officerSobat) {
+                return $assignmentOfficer;
+            }
+            if ($officerNik === '' && $officerSobat === '' && $this->user_id && (int) $assignmentOfficer->user_id === (int) $this->user_id) {
+                return $assignmentOfficer;
+            }
+        }
+
+        if ($targetSchedule->relationLoaded('assignment')
+            && $targetSchedule->assignment
+            && $targetSchedule->assignment->relationLoaded('assignmentOfficers')
+        ) {
+            $assignmentOfficers = $targetSchedule->assignment->assignmentOfficers;
+        } else {
+            $assignmentOfficers = AssignmentOfficer::with('user')
+                ->where('assignment_id', $targetSchedule->assignment_id)
+                ->get();
+        }
+
+        if ($assignmentOfficers->isEmpty()) {
+            return null;
+        }
+
+        $rankMatch = fn (AssignmentOfficer $ao): int => ((int) $ao->user_id === (int) $this->user_id ? 10 : 0)
+            + ($ao->is_active ? 1 : 0);
+
+        $resolveAoUser = function (AssignmentOfficer $ao): ?User {
+            if ($ao->relationLoaded('user')) {
+                return $ao->user;
+            }
+            return $ao->user_id ? User::withTrashed()->find($ao->user_id) : null;
+        };
+
+        // Prioritas 1: Cocokkan berdasarkan NIK / NIP (mencegah tertukar jika ada nama petugas yang sama)
+        if ($officerNik !== '') {
+            $byNik = $assignmentOfficers
+                ->filter(function (AssignmentOfficer $ao) use ($officerNik, $normalizeCode, $resolveAoUser) {
+                    $aoUser = $resolveAoUser($ao);
+                    $aoNik = $normalizeCode($aoUser?->nik ?? ($aoUser?->getAttribute('nip') ?? null));
+                    return $aoNik !== '' && $aoNik === $officerNik;
+                })
+                ->sortByDesc($rankMatch)
+                ->first();
+
+            if ($byNik) {
+                return $byNik;
+            }
+        }
+
+        // Prioritas 2: Cocokkan berdasarkan ID SOBAT
+        if ($officerSobat !== '') {
+            $bySobat = $assignmentOfficers
+                ->filter(function (AssignmentOfficer $ao) use ($officerSobat, $normalizeCode, $resolveAoUser) {
+                    $aoUser = $resolveAoUser($ao);
+                    $aoSobat = $normalizeCode($aoUser?->sobat_id ?? null);
+                    return $aoSobat !== '' && $aoSobat === $officerSobat;
+                })
+                ->sortByDesc($rankMatch)
+                ->first();
+
+            if ($bySobat) {
+                return $bySobat;
+            }
+        }
+
+        // Prioritas 3: Fallback ke user_id persis (untuk mitra tanpa NIK/NIP/ID SOBAT); tidak pernah mencocokkan lewat nama
+        if ($this->user_id) {
+            return $assignmentOfficers
+                ->where('user_id', (int) $this->user_id)
+                ->sortByDesc(fn (AssignmentOfficer $ao) => $ao->is_active ? 1 : 0)
+                ->first();
+        }
+
+        return null;
+    }
+
     public function resolvedDestinationLocation(?Schedule $schedule = null, ?AssignmentOfficer $assignmentOfficer = null): ?string
     {
         $custom = trim((string) ($this->destination_location ?? ''));
@@ -88,25 +195,19 @@ class ScheduleOfficer extends Model
         }
 
         $targetSchedule = $schedule ?? $this->schedule;
-        if (!$targetSchedule?->isDynamicOriginLocation()) {
-            $targetAssignmentOfficer = $assignmentOfficer;
-            if (!$targetAssignmentOfficer && $this->user_id && $targetSchedule?->assignment_id) {
-                if ($targetSchedule->relationLoaded('assignment')
-                    && $targetSchedule->assignment
-                    && $targetSchedule->assignment->relationLoaded('assignmentOfficers')
-                ) {
-                    $targetAssignmentOfficer = $targetSchedule->assignment->assignmentOfficers->firstWhere('user_id', $this->user_id);
-                } else {
-                    $targetAssignmentOfficer = AssignmentOfficer::where('assignment_id', $targetSchedule->assignment_id)
-                        ->where('user_id', $this->user_id)
-                        ->first();
-                }
-            }
+        $rawSchedDest = trim((string) ($targetSchedule?->destination_location ?? ''));
+        if (
+            $targetSchedule?->isDynamicOriginLocation()
+            && !Schedule::isPlaceholderDestination($rawSchedDest)
+            && stripos($rawSchedDest, 'kantor bps') !== false
+        ) {
+            return $rawSchedDest;
+        }
 
-            $asgnDest = trim((string) ($targetAssignmentOfficer?->resolved_destination_location ?? ''));
-            if ($asgnDest !== '') {
-                return $asgnDest;
-            }
+        $targetAssignmentOfficer = $this->resolveMatchingAssignmentOfficer($targetSchedule, $assignmentOfficer);
+        $asgnDest = trim((string) ($targetAssignmentOfficer?->resolved_destination_location ?? ''));
+        if ($asgnDest !== '') {
+            return $asgnDest;
         }
 
         $schedSummary = $targetSchedule?->resolvedDestinationSummary();

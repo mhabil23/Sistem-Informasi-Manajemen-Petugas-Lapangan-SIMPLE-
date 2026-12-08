@@ -41,6 +41,24 @@ class AuthAndDashboardTest extends TestCase
         $dashResponse->assertStatus(200);
         $dashResponse->assertSee('Dashboard Monitoring');
         $dashResponse->assertSee('Petugas Lapangan');
+        $dashResponse->assertDontSee('Laporan Perjadin Petugas Menunggu Pemeriksaan / ACC Admin');
+
+        $petugas = User::where('role', 'petugas')->first();
+        if ($petugas) {
+            \App\Models\OfficerReport::create([
+                'user_id' => $petugas->id,
+                'officer_name' => $petugas->name,
+                'activity_title' => 'Laporan Uji Dashboard',
+                'activity_date' => now(),
+                'work_description' => 'Uji dashboard tanpa banner laporan masuk.',
+                'status' => 'submitted',
+            ]);
+
+            $this->actingAs($admin)
+                ->get(route('admin.dashboard'))
+                ->assertStatus(200)
+                ->assertDontSee('Laporan Perjadin Petugas Menunggu Pemeriksaan / ACC Admin');
+        }
     }
 
     public function test_petugas_cannot_access_admin_dashboard(): void

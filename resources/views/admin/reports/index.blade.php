@@ -370,6 +370,17 @@
                title="Unduh Data Laporan dalam Format Excel (.xlsx)">
                 <i class="bi bi-file-earmark-excel-fill"></i> Download Excel
             </a>
+            @if(auth()->user()->canAccessMonitoring())
+                <a href="{{ route('admin.reports.nominatif.download', request()->query()) }}"
+                   class="btn btn-primary rounded-pill shadow-sm py-1.5 px-3 fw-semibold d-inline-flex align-items-center gap-1"
+                   style="font-size: 0.8rem;"
+                   title="Download Excel Daftar Nominatif sesuai laporan yang sudah bertanda Nominatif dan telah di-ACC">
+                    <i class="bi bi-file-earmark-spreadsheet-fill"></i> Download Daftar Nominatif
+                    @if(($readyNominatifCount ?? 0) > 0)
+                        <span class="badge bg-white text-primary rounded-pill ms-0.5">{{ $readyNominatifCount }}</span>
+                    @endif
+                </a>
+            @endif
             @if(auth()->user()->isAdmin())
                 <button type="button"
                         class="btn btn-outline-success rounded-pill shadow-sm py-1.5 px-3 fw-semibold d-inline-flex align-items-center gap-1 bg-white"
@@ -400,6 +411,12 @@
                 </button>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn-bulk-action" onclick="openNominatifModal()" title="Atur keterangan &amp; tandai laporan terpilih sebagai Nominatif (belum mendownload Excel)">
+                    <i class="bi bi-bookmark-check-fill text-primary fs-6"></i> Simpan / Tandai Nominatif
+                </button>
+                <button type="button" class="btn-bulk-action" onclick="submitUnmarkNominatifBulk()" title="Batalkan tanda Nominatif dari laporan yang dicentang jika salah generate">
+                    <i class="bi bi-x-circle text-secondary fs-6"></i> Batalkan Nominatif
+                </button>
                 <button type="button" class="btn-bulk-action" onclick="submitBulkAction('approve')" title="ACC / Setujui seluruh laporan yang dicentang secara serentak">
                     <i class="bi bi-check2-circle text-success fs-6"></i> ACC / Setujui Terpilih
                 </button>
@@ -434,12 +451,29 @@
                 @foreach($reports as $rep)
                     <tr>
                         @if(auth()->user()->canAccessMonitoring())
+                            @php
+                                $nomRowPayload = [
+                                    'id' => $rep->id,
+                                    'report_number' => $rep->report_number ?: ('#' . $rep->id),
+                                    'name' => $rep->resolved_officer_name,
+                                    'total_expense' => (int) $rep->total_expense,
+                                    'activity_title' => $rep->activity_title,
+                                    'activity_date' => $rep->activity_date ? $rep->activity_date->format('Y-m-d') : '',
+                                    'st_text' => $rep->resolved_st_text,
+                                    'schedule_id' => $rep->schedule_id,
+                                    'assignment_title' => $rep->assignment?->title ?? '',
+                                    'kode_mak' => $rep->schedule?->kode_MAK ?? '',
+                                    'is_nominatif' => (bool) $rep->is_nominatif_marked,
+                                    'is_approved' => $rep->status === 'approved',
+                                ];
+                            @endphp
                             <td class="text-center" data-label="Pilih">
                                 <input type="checkbox" 
                                        name="report_ids[]" 
                                        value="{{ $rep->id }}" 
                                        class="form-check-input report-row-checkbox" 
                                        data-title="{{ $rep->activity_title }}"
+                                       data-nominatif='@json($nomRowPayload)'
                                        onchange="onReportRowCheckboxChange()">
                             </td>
                         @endif
@@ -488,7 +522,7 @@
                                         <i class="bi bi-receipt me-0.5"></i> Nota
                                     </a>
                                 @elseif($rep->hasMissingRequiredReceipt())
-                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-1.5 py-0.5" style="font-size: 0.64rem;" title="Pengeluaran > Rp 170.000 wajib melampirkan nota">
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-1.5 py-0.5" style="font-size: 0.64rem;" title="Biaya translok > Rp 170.000 wajib melampirkan nota">
                                         <i class="bi bi-exclamation-triangle me-0.5"></i> Wajib Nota
                                     </span>
                                 @endif
@@ -542,6 +576,18 @@
                                         </span>
                                     @endif
 
+                                    @if($rep->is_nominatif_marked)
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill py-1 px-1.5 d-inline-flex align-items-center gap-1 nominatif-status-badge" data-report-id="{{ $rep->id }}" style="font-size: 0.65rem;" title="Sudah Pernah Masuk Daftar Nominatif">
+                                            <i class="bi bi-file-earmark-spreadsheet-fill"></i> Nominatif
+                                            <button type="button"
+                                                    class="btn-close shadow-none p-0 ms-0.5"
+                                                    style="width: 0.55rem; height: 0.55rem; font-size: 0.48rem;"
+                                                    title="Batalkan Tanda Nominatif"
+                                                    aria-label="Batalkan Tanda Nominatif"
+                                                    onclick="unmarkSingleNominatif({{ $rep->id }}, '{{ addslashes($rep->report_number ?: $rep->activity_title) }}')"></button>
+                                        </span>
+                                    @endif
+
                                     <!-- Verifikasi / Revisi dengan Catatan -->
                                     <button type="button" 
                                             class="bento-action-btn btn-review text-primary" 
@@ -571,7 +617,7 @@
 
                                 @if(auth()->user()->isAdmin())
                                     <!-- Hapus Laporan -->
-                                    <form method="POST" action="{{ route('admin.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus laporan {{ addslashes($rep->activity_title) }}?');">
+                                    <form method="POST" action="{{ route('admin.reports.destroy', $rep) }}" class="d-inline" onsubmit="return confirm('Hapus permanen laporan {{ addslashes($rep->activity_title) }} langsung dari database? Tindakan ini tidak dapat dibatalkan.');">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" 
@@ -661,9 +707,9 @@
                                     </span>
                                 @endif
                             </div>
-                            @if(!empty($pendingSlot['sk_number']))
-                                <div class="text-muted text-truncate" style="font-size: 0.68rem;" title="ST: {{ $pendingSlot['sk_number'] }}">
-                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $pendingSlot['sk_number'] }}
+                            @if(!empty($pendingSlot['st_number']))
+                                <div class="text-muted text-truncate" style="font-size: 0.68rem;" title="ST: {{ $pendingSlot['st_number'] }}">
+                                    <i class="bi bi-file-earmark-text text-primary me-0.5"></i> ST: {{ $pendingSlot['st_number'] }}
                                 </div>
                             @else
                                 <div class="small text-muted fst-italic text-truncate" style="font-size: 0.7rem;">
@@ -1123,8 +1169,9 @@
      ============================================================== -->
 <div class="modal fade" id="uploadReportsExcelModal" tabindex="-1" aria-labelledby="uploadReportsExcelModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
-            <div class="modal-header border-bottom py-3 px-4 bg-light">
+        <form id="importReportsExcelForm" action="{{ route('admin.reports.import-excel') }}" method="POST" enctype="multipart/form-data" class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden; max-height: 90vh; display: flex; flex-direction: column;">
+            @csrf
+            <div class="modal-header border-bottom flex-shrink-0 py-3 px-4 bg-light">
                 <div class="d-flex align-items-center gap-2">
                     <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center bg-success" style="width: 34px; height: 34px;">
                         <i class="bi bi-file-earmark-arrow-up-fill"></i>
@@ -1140,9 +1187,7 @@
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form id="importReportsExcelForm" action="{{ route('admin.reports.import-excel') }}" method="POST" enctype="multipart/form-data">
-                @csrf
-                <div class="modal-body p-4">
+            <div class="modal-body p-4" style="flex: 1 1 auto; overflow-y: auto; min-height: 0;">
                     <div class="alert alert-info border-info-subtle small d-flex align-items-start gap-2 mb-3">
                         <i class="bi bi-info-circle-fill text-info fs-5 flex-shrink-0 mt-0.5"></i>
                         <div>
@@ -1194,7 +1239,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer bg-light border-top py-2.5 px-4 d-flex justify-content-between align-items-center">
+                <div class="modal-footer bg-light border-top flex-shrink-0 py-2.5 px-4 d-flex justify-content-between align-items-center">
                     <span class="small text-muted">Baris yang tidak cocok Nomor Laporannya akan membatalkan import demi keamanan data.</span>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
@@ -1203,8 +1248,192 @@
                         </button>
                     </div>
                 </div>
-            </form>
-        </div>
+        </form>
+    </div>
+</div>
+@endif
+
+@if(auth()->user()->canAccessMonitoring())
+<!-- Modal Generate / Edit Daftar Nominatif Perjadin (.xlsx) -->
+<div class="modal fade" id="nominatifModal" tabindex="-1" aria-labelledby="nominatifModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <form id="nominatifExportForm" method="POST" action="{{ route('admin.reports.nominatif.export') }}" class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden; max-height: 90vh; display: flex; flex-direction: column;">
+            @csrf
+            <div class="modal-header bg-light border-bottom flex-shrink-0 py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center" style="background: #0284C7; width: 32px; height: 32px;">
+                        <i class="bi bi-file-earmark-spreadsheet-fill"></i>
+                    </div>
+                    <div>
+                        <h6 class="modal-title fw-bold text-dark mb-0" id="nominatifModalLabel">
+                            Simpan &amp; Tandai Daftar Nominatif Perjadin
+                        </h6>
+                        <div class="text-muted" style="font-size: 0.72rem;">
+                            Sesuaikan nama kegiatan, detail MAK/Program, dan daftar penerima terpilih untuk ditandai <strong>Nominatif</strong>. Excel (<code>honor petugas</code>) dapat diunduh lewat tombol <strong>Download Daftar Nominatif</strong> setelah di-ACC.
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+
+            <div class="modal-body p-4" style="flex: 1 1 auto; overflow-y: auto;">
+                <input type="hidden" name="batch_id" id="nom_batch_id" value="">
+                <input type="hidden" name="schedule_id" id="nom_schedule_id" value="">
+                <div id="nominatifHiddenReportIds"></div>
+                <div id="nominatifAlertBox" class="alert d-none py-2 px-3 small mb-3"></div>
+                <div id="nominatifAccSummaryBox" class="alert alert-info py-2 px-3 small mb-3"></div>
+
+                <!-- Header Daftar & Surat Tugas -->
+                <div class="card border mb-3 rounded-3">
+                    <div class="card-header bg-light py-2 px-3 fw-bold small text-dark d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-card-heading text-primary me-1"></i> JUDUL &amp; DASAR SURAT TUGAS</span>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="nomSelectedCountBadge">0 Perjadin Terpilih</span>
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Judul Daftar Nominatif <span class="text-danger">*</span></label>
+                            <input type="text" name="title_text" id="nom_title_text" class="form-control form-control-sm" required>
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Baris Surat Tugas</label>
+                            <input type="text" name="st_text" id="nom_st_text" class="form-control form-control-sm" placeholder="Contoh: Sesuai Surat Tugas Kepala BPS Kabupaten Kolaka Utara Nomor ... Tanggal ...">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Detail Program / Kegiatan / MAK -->
+                <div class="card border mb-3 rounded-3">
+                    <div class="card-header bg-light py-2 px-3 fw-bold small text-dark">
+                        <i class="bi bi-list-columns-reverse text-success me-1"></i> KETERANGAN ANGGARAN, PROGRAM &amp; MAK
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Program</label>
+                                <input type="text" name="program_text" id="nom_program_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Kegiatan</label>
+                                <input type="text" name="kegiatan_text" id="nom_kegiatan_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">KRO</label>
+                                <input type="text" name="kro_text" id="nom_kro_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">RO</label>
+                                <input type="text" name="ro_text" id="nom_ro_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Komponen</label>
+                                <input type="text" name="komponen_text" id="nom_komponen_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Sub Komponen</label>
+                                <input type="text" name="sub_komponen_text" id="nom_sub_komponen_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Akun</label>
+                                <input type="text" name="akun_text" id="nom_akun_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Bulan</label>
+                                <input type="text" name="bulan_text" id="nom_bulan_text" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Kabupaten/Kota</label>
+                                <input type="text" name="kabupaten_text" id="nom_kabupaten_text" class="form-control form-control-sm" value="Kolaka Utara">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">MAK</label>
+                                <input type="text" name="mak_code" id="nom_mak_code" class="form-control form-control-sm font-monospace" value="524113">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small fw-semibold text-secondary mb-1">No.</label>
+                                <input type="text" name="nomor_daftar" id="nom_nomor_daftar" class="form-control form-control-sm" placeholder="Opsional">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabel Penerima Terpilih -->
+                <div class="card border mb-3 rounded-3">
+                    <div class="card-header bg-light py-2 px-3 fw-bold small text-dark d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-people-fill text-primary me-1"></i> DAFTAR PENERIMA TERPILIH (DAPAT DIEDIT)</span>
+                        <span class="text-muted fw-normal" style="font-size: 0.72rem;">Jumlah Bruto &amp; Jumlah Diterima memakai rumus Excel otomatis</span>
+                    </div>
+                    <div class="table-responsive" style="max-height: 240px; overflow-y: auto;">
+                        <table class="table table-sm table-bordered align-middle mb-0" style="font-size: 0.78rem;">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th class="text-center" style="width: 40px;">No.</th>
+                                    <th style="min-width: 190px;">Nama Penerima</th>
+                                    <th style="width: 120px;">Translok/O-P (Rp)</th>
+                                    <th style="width: 85px;">Jml O-P</th>
+                                    <th style="width: 105px;">PPh 21 (Rp)</th>
+                                    <th style="width: 95px;">Bank</th>
+                                    <th style="min-width: 145px;">No. Rekening</th>
+                                </tr>
+                            </thead>
+                            <tbody id="nominatifRowsTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Penandatangan -->
+                <div class="card border mb-0 rounded-3">
+                    <div class="card-header bg-light py-2 px-3 fw-bold small text-dark">
+                        <i class="bi bi-pen-fill text-warning me-1"></i> PENANDATANGAN DAFTAR NOMINATIF
+                    </div>
+                    <div class="card-body p-3">
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Bendahara Pengeluaran</label>
+                                <input type="text" name="treasurer_name" id="nom_treasurer_name" class="form-control form-control-sm mb-1" value="Nasrullah, A.Md.Stat.">
+                                <input type="text" name="treasurer_nip" id="nom_treasurer_nip" class="form-control form-control-sm font-monospace" value="199406092022031007" placeholder="NIP">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Pejabat Pembuat Komitmen (PPK)</label>
+                                <input type="text" name="ppk_name" id="nom_ppk_name" class="form-control form-control-sm mb-1" value="Hidayatullah, SE">
+                                <input type="text" name="ppk_nip" id="nom_ppk_nip" class="form-control form-control-sm font-monospace" value="198510292011011009" placeholder="NIP">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-secondary mb-1">Pembuat Daftar</label>
+                                <select id="nom_maker_select" class="form-select form-select-sm mb-1" onchange="syncNominatifMakerFromSelect(this)">
+                                    <option value="">-- Pilih Pegawai Pembuat --</option>
+                                    @foreach(($pegawaiSigners ?? collect()) as $signer)
+                                        <option value="{{ $signer['name'] }}" data-nip="{{ $signer['nip'] ?? '' }}">{{ $signer['name'] }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="row g-1">
+                                    <div class="col-12">
+                                        <input type="text" name="maker_name" id="nom_maker_name" class="form-control form-control-sm mb-1" value="{{ auth()->user()->name ?? '' }}" placeholder="Nama Pembuat Daftar">
+                                    </div>
+                                    <div class="col-6">
+                                        <input type="text" name="maker_nip" id="nom_maker_nip" class="form-control form-control-sm font-monospace" value="{{ auth()->user()->nik ?? '' }}" placeholder="NIP">
+                                    </div>
+                                    <div class="col-6">
+                                        <input type="text" name="signing_place_date" id="nom_signing_place_date" class="form-control form-control-sm" value="Lasusua, {{ now()->locale('id')->translatedFormat('j F Y') }}" placeholder="Lasusua, Tanggal">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer bg-light border-top flex-shrink-0 py-2.5 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span class="small text-muted">
+                    <i class="bi bi-info-circle text-primary me-1"></i> Setelah disimpan &amp; ditandai <strong>Nominatif</strong>, unduh Excel melalui tombol <strong>Download Daftar Nominatif</strong> di atas (khusus yang sudah <strong>ACC</strong>).
+                </span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">Batal</button>
+                    <button type="button" id="btnSaveNominatifOnly" class="btn btn-primary rounded-pill px-3.5 py-1.5 fw-semibold" onclick="submitNominatifSave()" style="font-size: 0.82rem;">
+                        <i class="bi bi-bookmark-check-fill me-1"></i> Simpan &amp; Tandai Nominatif
+                    </button>
+                </div>
+            </div>
+        </form>
     </div>
 </div>
 @endif
@@ -1214,6 +1443,12 @@
     @csrf
     <input type="hidden" name="action" id="bulkActionInput">
     <div id="bulkActionReportIdsContainer"></div>
+</form>
+
+<!-- Form Tersembunyi untuk Batalkan Tanda Nominatif (Satuan maupun Massal) -->
+<form id="unmarkNominatifForm" method="POST" action="{{ route('admin.reports.nominatif.unmark') }}" class="d-none">
+    @csrf
+    <div id="unmarkNominatifReportIdsContainer"></div>
 </form>
 @endsection
 
@@ -1287,7 +1522,7 @@
 
         const labels = {
             'approve': 'ACC / Setujui ' + selected.length + ' laporan perjalanan dinas terpilih secara serentak?',
-            'delete': 'Hapus ' + selected.length + ' laporan perjalanan dinas terpilih? Data akan diarsipkan menggunakan soft delete.'
+            'delete': 'Hapus permanen ' + selected.length + ' laporan perjalanan dinas terpilih langsung dari database? Tindakan ini tidak dapat dibatalkan.'
         };
 
         const confirmMsg = labels[actionType] || 'Jalankan tindakan ini pada ' + selected.length + ' laporan terpilih?';
@@ -1571,7 +1806,7 @@
         document.getElementById('adm_edit_id_type').value = rep.id_type || 'NIK';
         document.getElementById('adm_edit_officer_nip').value = rep.resolved_officer_nik || rep.officer_nip || (rep.user ? rep.user.nik : '') || '';
         document.getElementById('adm_edit_officer_rank').value = rep.officer_rank || (rep.user ? rep.user.rank : '') || '-';
-        document.getElementById('adm_edit_officer_position').value = rep.officer_position || (rep.user ? rep.user.position : '') || 'Mitra BPS Kabupaten Kolaka Utara';
+        document.getElementById('adm_edit_officer_position').value = rep.resolved_officer_position || rep.officer_position || (rep.user ? rep.user.position : '') || 'Mitra';
 
         document.getElementById('adm_edit_basis_dipa').value = rep.basis_dipa || (rep.assignment ? rep.assignment.basis_dipa : '') || ADMIN_BASIS_DEFAULTS.basis_dipa || '';
         document.getElementById('adm_edit_st_number').value = rep.st_number || (rep.assignment ? rep.assignment.st_number : '') || ADMIN_BASIS_DEFAULTS.st_number || '';
@@ -1784,6 +2019,288 @@
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
         }
     });
+
+    // ==============================================================
+    // Daftar Nominatif Perjadin (.xlsx)
+    // ==============================================================
+    @php
+        $agendasNominatifMap = ($agendas ?? collect())->mapWithKeys(fn ($a) => [
+            $a->id => [
+                'id' => $a->id,
+                'title' => $a->title,
+                'kode_mak' => $a->kode_MAK ?? '',
+                'sk_number' => $a->sk_number ?? '',
+                'sk_date' => $a->sk_date ? $a->sk_date->locale('id')->translatedFormat('j F Y') : '',
+                'month_name' => $a->start_time ? \Carbon\Carbon::parse($a->start_time)->locale('id')->translatedFormat('F') : '',
+                'assignment_title' => $a->assignment?->title ?? '',
+            ],
+        ])->all();
+    @endphp
+    const NOMINATIF_AGENDAS_MAP = @json($agendasNominatifMap);
+
+    function parseMakSegments(kodeMak) {
+        const raw = String(kodeMak || '').trim();
+        if (!raw) return {};
+        const parts = raw.split('.').map(s => s.trim()).filter(Boolean);
+        // Contoh: 054.01.GG.2902.BMA.006.532.524113
+        if (parts.length >= 8) {
+            return {
+                program: `${parts[0]}.${parts[1]}.${parts[2]}`,
+                kegiatan: parts[3],
+                kro: `${parts[3]}.${parts[4]}`,
+                ro: `${parts[3]}.${parts[4]}.${parts[5]}`,
+                komponen: parts[6],
+                akun: parts[parts.length - 1],
+            };
+        }
+        return {
+            akun: parts[parts.length - 1] || raw,
+        };
+    }
+
+    function renderNominatifModal(meta, selectedRows, batchId = '', scheduleId = '', savedRowOverrides = {}) {
+        document.getElementById('nom_batch_id').value = batchId || '';
+        document.getElementById('nom_schedule_id').value = scheduleId || '';
+        document.getElementById('nom_title_text').value = meta.title_text || '';
+        document.getElementById('nom_st_text').value = meta.st_text || '';
+        document.getElementById('nom_program_text').value = meta.program_text || '';
+        document.getElementById('nom_kegiatan_text').value = meta.kegiatan_text || '';
+        document.getElementById('nom_kro_text').value = meta.kro_text || '';
+        document.getElementById('nom_ro_text').value = meta.ro_text || '';
+        document.getElementById('nom_komponen_text').value = meta.komponen_text || '';
+        document.getElementById('nom_sub_komponen_text').value = meta.sub_komponen_text || '';
+        document.getElementById('nom_akun_text').value = meta.akun_text || '';
+        document.getElementById('nom_bulan_text').value = meta.bulan_text || '';
+        document.getElementById('nom_kabupaten_text').value = meta.kabupaten_text || 'Kolaka Utara';
+        document.getElementById('nom_mak_code').value = meta.mak_code || '';
+        document.getElementById('nom_nomor_daftar').value = meta.nomor_daftar || '';
+
+        if (meta.treasurer_name) document.getElementById('nom_treasurer_name').value = meta.treasurer_name;
+        if (meta.treasurer_nip) document.getElementById('nom_treasurer_nip').value = meta.treasurer_nip;
+        if (meta.ppk_name) document.getElementById('nom_ppk_name').value = meta.ppk_name;
+        if (meta.ppk_nip) document.getElementById('nom_ppk_nip').value = meta.ppk_nip;
+        if (meta.maker_name !== undefined) document.getElementById('nom_maker_name').value = meta.maker_name;
+        if (meta.maker_nip !== undefined) document.getElementById('nom_maker_nip').value = meta.maker_nip;
+        if (meta.signing_place_date) document.getElementById('nom_signing_place_date').value = meta.signing_place_date;
+
+        const hiddenIdsContainer = document.getElementById('nominatifHiddenReportIds');
+        const tbody = document.getElementById('nominatifRowsTbody');
+        const countBadge = document.getElementById('nomSelectedCountBadge');
+        const alertBox = document.getElementById('nominatifAlertBox');
+        const summaryBox = document.getElementById('nominatifAccSummaryBox');
+        if (alertBox) alertBox.className = 'alert d-none py-2 px-3 small mb-3';
+
+        hiddenIdsContainer.innerHTML = '';
+        tbody.innerHTML = '';
+        if (countBadge) countBadge.textContent = `${selectedRows.length} Perjadin Terpilih`;
+
+        let approvedCount = 0;
+        selectedRows.forEach((row, idx) => {
+            if (row.is_approved) approvedCount++;
+
+            const hiddenInp = document.createElement('input');
+            hiddenInp.type = 'hidden';
+            hiddenInp.name = 'report_ids[]';
+            hiddenInp.value = row.id;
+            hiddenIdsContainer.appendChild(hiddenInp);
+
+            const override = savedRowOverrides[row.id] || savedRowOverrides[String(row.id)] || {};
+            const rowName = override.name || row.name || '-';
+            const rowRate = (override.rate !== undefined && override.rate !== null) ? Number(override.rate) : (Number(row.total_expense) || 0);
+            const rowQty = (override.qty !== undefined && override.qty !== null) ? Number(override.qty) : 1;
+            const rowPph = (override.pph !== undefined && override.pph !== null) ? Number(override.pph) : 0;
+            const rowBank = override.bank_name || '';
+            const rowAccount = override.bank_account || '';
+
+            const accBadge = row.is_approved
+                ? '<span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size:0.62rem;">Sudah ACC</span>'
+                : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1" style="font-size:0.62rem;">Belum ACC</span>';
+            const alreadyBadge = row.is_nominatif
+                ? '<span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1" style="font-size:0.62rem;">Sudah Nominatif</span>'
+                : '';
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="text-center fw-semibold">${idx + 1}</td>
+                <td>
+                    <input type="text" name="rows[${row.id}][name]" class="form-control form-control-sm" value="${escapeReportExcelHtml(rowName)}" required>
+                    <div class="mt-1">${accBadge}${alreadyBadge}</div>
+                </td>
+                <td>
+                    <input type="number" min="0" name="rows[${row.id}][rate]" class="form-control form-control-sm text-end font-monospace" value="${rowRate}" required>
+                </td>
+                <td>
+                    <input type="number" min="1" name="rows[${row.id}][qty]" class="form-control form-control-sm text-center" value="${rowQty}" required>
+                </td>
+                <td>
+                    <input type="number" min="0" name="rows[${row.id}][pph]" class="form-control form-control-sm text-end font-monospace" value="${rowPph}">
+                </td>
+                <td>
+                    <input type="text" name="rows[${row.id}][bank_name]" class="form-control form-control-sm" value="${escapeReportExcelHtml(rowBank)}" placeholder="BRI">
+                </td>
+                <td>
+                    <input type="text" name="rows[${row.id}][bank_account]" class="form-control form-control-sm font-monospace" value="${escapeReportExcelHtml(rowAccount)}" placeholder="No. Rekening">
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        const pendingCount = selectedRows.length - approvedCount;
+        if (summaryBox) {
+            if (approvedCount === 0) {
+                summaryBox.className = 'alert alert-warning py-2 px-3 small mb-3';
+                summaryBox.innerHTML = `<i class="bi bi-hourglass-split me-1"></i> Seluruh (${selectedRows.length}) laporan terpilih <strong>belum di-ACC</strong>. Simpan tanda <strong>Nominatif</strong> terlebih dahulu, lalu unduh melalui tombol <strong>Download Daftar Nominatif</strong> setelah di-ACC.`;
+            } else if (pendingCount > 0) {
+                summaryBox.className = 'alert alert-info py-2 px-3 small mb-3';
+                summaryBox.innerHTML = `<i class="bi bi-info-circle-fill me-1"></i> <strong>${approvedCount}</strong> laporan sudah ACC dan siap diunduh lewat <strong>Download Daftar Nominatif</strong>; <strong>${pendingCount}</strong> lainnya menunggu ACC.`;
+            } else {
+                summaryBox.className = 'alert alert-success py-2 px-3 small mb-3';
+                summaryBox.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> Seluruh (${approvedCount}) laporan sudah di-ACC dan setelah disimpan dapat langsung diunduh lewat tombol <strong>Download Daftar Nominatif</strong>.`;
+            }
+        }
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('nominatifModal')).show();
+    }
+
+    function openNominatifModal() {
+        const checkedBoxes = Array.from(document.querySelectorAll('.report-row-checkbox:checked'));
+        if (checkedBoxes.length === 0) {
+            alert('Checklist minimal 1 laporan perjadin terlebih dahulu untuk dimasukkan ke Daftar Nominatif.');
+            return;
+        }
+
+        const selectedRows = checkedBoxes.map(cb => {
+            try {
+                return JSON.parse(cb.getAttribute('data-nominatif') || '{}');
+            } catch (e) {
+                return { id: cb.value, name: '-', total_expense: 0 };
+            }
+        });
+
+        const selectedScheduleId = document.getElementById('filter_rep_schedule')?.value || selectedRows[0]?.schedule_id || '';
+        const agendaInfo = (selectedScheduleId && NOMINATIF_AGENDAS_MAP[selectedScheduleId]) ? NOMINATIF_AGENDAS_MAP[selectedScheduleId] : null;
+
+        const activityTitle = agendaInfo?.title || agendaInfo?.assignment_title || selectedRows[0]?.assignment_title || selectedRows[0]?.activity_title || 'Kegiatan Lapangan';
+        const stTextRaw = selectedRows.find(r => r.st_text)?.st_text || '';
+        const kodeMak = agendaInfo?.kode_mak || selectedRows.find(r => r.kode_mak)?.kode_mak || '';
+        const makSeg = parseMakSegments(kodeMak);
+
+        const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        let monthName = agendaInfo?.month_name || '';
+        if (!monthName && selectedRows[0]?.activity_date) {
+            const parts = String(selectedRows[0].activity_date).split('-');
+            if (parts.length === 3) {
+                const mIdx = parseInt(parts[1], 10) - 1;
+                if (mIdx >= 0 && mIdx <= 11) monthName = monthNames[mIdx];
+            }
+        }
+        if (!monthName) monthName = monthNames[new Date().getMonth()];
+
+        const akunCode = makSeg.akun || '524113';
+        renderNominatifModal({
+            title_text: `Daftar Penerima Perjalanan Dinas Kegiatan ${activityTitle}`,
+            st_text: stTextRaw ? `Sesuai ${stTextRaw.replace(/\.$/, '')}` : '',
+            program_text: `(${makSeg.program || '054.01.GG'}) Program Penyediaan dan Pelayanan Informasi Statistik`,
+            kegiatan_text: `(${makSeg.kegiatan || '2902'}) Penyediaan dan Pengembangan Statistik Distribusi`,
+            kro_text: `(${makSeg.kro || '2902.BMA'}) Data dan Informasi Publik`,
+            ro_text: `(${makSeg.ro || '2902.BMA.006'}) Publikasi/Laporan Statistik`,
+            komponen_text: `(${makSeg.komponen || '532'}) ${activityTitle}`,
+            sub_komponen_text: '(A) Tanpa Sub Komponen',
+            akun_text: `(${akunCode}) Belanja Perjalanan Dinas Dalam Kota`,
+            bulan_text: monthName,
+            kabupaten_text: 'Kolaka Utara',
+            mak_code: akunCode,
+            nomor_daftar: '',
+        }, selectedRows, '', selectedScheduleId);
+    }
+
+    function syncNominatifMakerFromSelect(selectEl) {
+        if (!selectEl) return;
+        const opt = selectEl.options[selectEl.selectedIndex];
+        if (!opt || !opt.value) return;
+        const nameInp = document.getElementById('nom_maker_name');
+        const nipInp = document.getElementById('nom_maker_nip');
+        if (nameInp) nameInp.value = opt.value;
+        if (nipInp) nipInp.value = opt.getAttribute('data-nip') || '';
+    }
+
+    function submitUnmarkNominatif(reportIds, confirmMessage) {
+        if (!Array.isArray(reportIds) || reportIds.length === 0) return;
+        if (!confirm(confirmMessage)) return;
+
+        const form = document.getElementById('unmarkNominatifForm');
+        const container = document.getElementById('unmarkNominatifReportIdsContainer');
+        if (!form || !container) return;
+
+        container.innerHTML = '';
+        reportIds.forEach(id => {
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = 'report_ids[]';
+            hidden.value = id;
+            container.appendChild(hidden);
+        });
+
+        form.submit();
+    }
+
+    function unmarkSingleNominatif(reportId, label) {
+        submitUnmarkNominatif(
+            [reportId],
+            `Batalkan tanda "Nominatif" pada laporan ${label}? Setelah dibatalkan, Anda dapat memilih ulang dan men-generate Daftar Nominatif kembali.`
+        );
+    }
+
+    function submitUnmarkNominatifBulk() {
+        const selected = Array.from(document.querySelectorAll('.report-row-checkbox:checked')).map(cb => cb.value);
+        if (selected.length === 0) {
+            alert('Checklist minimal satu laporan terlebih dahulu untuk membatalkan tanda Nominatif.');
+            return;
+        }
+        submitUnmarkNominatif(
+            selected,
+            `Batalkan tanda "Nominatif" pada ${selected.length} laporan terpilih?`
+        );
+    }
+
+    function submitNominatifSave() {
+        const form = document.getElementById('nominatifExportForm');
+        const btn = document.getElementById('btnSaveNominatifOnly');
+        const alertBox = document.getElementById('nominatifAlertBox');
+        if (!form || !form.reportValidity()) return;
+
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
+        if (alertBox) alertBox.className = 'alert d-none py-2 px-3 small mb-3';
+
+        fetch("{{ route('admin.reports.nominatif.save') }}", {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                'Accept': 'application/json',
+            },
+            body: new FormData(form),
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.message || 'Gagal menyimpan Daftar Nominatif.');
+            }
+            return data;
+        })
+        .then(() => {
+            bootstrap.Modal.getInstance(document.getElementById('nominatifModal'))?.hide();
+            window.location.reload();
+        })
+        .catch(err => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-bookmark-check-fill me-1"></i> Simpan &amp; Tandai Nominatif';
+            if (alertBox) {
+                alertBox.className = 'alert alert-danger py-2 px-3 small mb-3';
+                alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> ${escapeReportExcelHtml(err.message)}`;
+            }
+        });
+    }
 </script>
 @include('reports._shared_js')
 @endpush

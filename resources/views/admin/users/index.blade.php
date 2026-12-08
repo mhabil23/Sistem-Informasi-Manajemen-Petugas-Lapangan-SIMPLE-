@@ -792,8 +792,9 @@
      ============================================================== -->
 <div class="modal fade" id="importMitraModal" tabindex="-1" aria-labelledby="importMitraModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
-        <div class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden;">
-            <div class="modal-header bg-light border-bottom px-4 py-3">
+        <form method="POST" action="{{ route('admin.users.import-mitra') }}" enctype="multipart/form-data" id="importMitraForm" class="modal-content border-0 shadow" style="border-radius: 20px; overflow: hidden; max-height: 90vh; display: flex; flex-direction: column;">
+            @csrf
+            <div class="modal-header bg-light border-bottom flex-shrink-0 px-4 py-3">
                 <div class="d-flex align-items-center gap-2">
                     <div class="rounded-3 p-1.5 text-white d-flex align-items-center justify-content-center" style="background: #198754; width: 34px; height: 34px;">
                         <i class="bi bi-file-earmark-excel-fill fs-5"></i>
@@ -807,16 +808,14 @@
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" action="{{ route('admin.users.import-mitra') }}" enctype="multipart/form-data" id="importMitraForm">
-                @csrf
-                <div class="modal-body p-4">
+            <div class="modal-body p-4" style="flex: 1 1 auto; overflow-y: auto; min-height: 0;">
                     <!-- Template Download & Format Info Card -->
                     <div class="p-3 mb-3 rounded-3 border bg-light-subtle d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
                         <div class="d-flex align-items-center gap-2.5">
                             <i class="bi bi-file-earmark-arrow-down fs-2 text-success"></i>
                             <div>
                                 <div class="fw-bold text-dark" style="font-size: 0.88rem;">Format Rekrutmen BPS / Template SIMPEL</div>
-                                <div class="text-muted small" style="font-size: 0.75rem;">Mendukung format Excel &amp; CSV (kolom Nama, NIK / NIP, SOBAT ID, Email, No HP, Kecamatan, Desa, dll).</div>
+                                <div class="text-muted small" style="font-size: 0.75rem;">Mendukung format Excel &amp; CSV (kolom Nama, NIK / NIP, SOBAT ID, Jabatan, Pangkat/Golongan, Email, No HP, Kecamatan, Desa, dll).</div>
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-1.5 shrink-0 flex-wrap">
@@ -863,7 +862,8 @@
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-gender-ambiguous me-1 text-primary"></i>Jenis Kelamin</span>
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-calendar-event me-1 text-primary"></i>TTL</span>
                                         <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-mortarboard me-1 text-primary"></i>Pendidikan</span>
-                                        <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-briefcase me-1 text-primary"></i>Posisi</span>
+                                        <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-briefcase me-1 text-primary"></i>Jabatan / Posisi</span>
+                                        <span class="badge bg-light text-dark border py-1 px-1.5" style="font-size: 0.68rem;"><i class="bi bi-award me-1 text-primary"></i>Pangkat/Golongan</span>
                                     </div>
                                 </div>
                             </div>
@@ -1001,7 +1001,7 @@
                     </div>
                 </div>
 
-                <div class="modal-footer bg-light px-4 py-3 d-flex justify-content-between">
+                <div class="modal-footer bg-light px-4 py-3 d-flex justify-content-between flex-shrink-0 border-top">
                     <button type="button" class="btn btn-outline-secondary rounded-pill px-3 py-1.5" data-bs-dismiss="modal" style="font-size: 0.82rem;">
                         Batal
                     </button>
@@ -1009,8 +1009,7 @@
                         <i class="bi bi-cloud-arrow-up-fill me-1"></i> <span id="btnSubmitImportMitraText">Unggah &amp; Import Mitra</span>
                     </button>
                 </div>
-            </form>
-        </div>
+        </form>
     </div>
 </div>
 
@@ -1063,7 +1062,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold text-secondary">JABATAN</label>
-                            <input type="text" name="position" class="form-control" value="{{ old('position', 'Mitra BPS Kabupaten Kolaka Utara') }}" placeholder="Jabatan petugas">
+                            <input type="text" name="position" class="form-control" value="{{ old('position', 'Mitra') }}" placeholder="Jabatan petugas">
                         </div>
                     </div>
 
@@ -1178,7 +1177,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold text-secondary">JABATAN</label>
-                            <input type="text" id="edit_position" name="position" class="form-control" placeholder="Mitra BPS Kabupaten Kolaka Utara">
+                            <input type="text" id="edit_position" name="position" class="form-control" placeholder="Mitra">
                         </div>
                     </div>
 
@@ -1440,7 +1439,7 @@
         document.getElementById('edit_phone').value = user.phone || '';
         document.getElementById('edit_nik').value = user.nik || '';
         document.getElementById('edit_rank').value = user.rank || '';
-        document.getElementById('edit_position').value = user.position || '';
+        document.getElementById('edit_position').value = (user.role === 'petugas' && (!user.position || /^mitra\b/i.test(user.position))) ? 'Mitra' : (user.position || '');
         const cleanDistrict = (user.district && user.district.toLowerCase() !== 'match') ? user.district : '';
         document.getElementById('edit_district').value = cleanDistrict;
 

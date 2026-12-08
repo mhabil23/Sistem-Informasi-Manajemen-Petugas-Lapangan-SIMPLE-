@@ -88,7 +88,7 @@ class ImportMitraPetugasCommand extends Command
                 'nik' => $sobatId,
                 'sobat_id' => $sobatId,
                 'rank' => '-',
-                'position' => !empty($item['posisi']) ? $item['posisi'] : 'Mitra Pendataan',
+                'position' => User::normalizePosition($item['posisi'] ?? null, 'petugas'),
                 'district' => $item['kecamatan'] ?? null,
                 'village' => $item['desa'] ?? null,
                 'address' => $item['alamat_detail'] ?? null,

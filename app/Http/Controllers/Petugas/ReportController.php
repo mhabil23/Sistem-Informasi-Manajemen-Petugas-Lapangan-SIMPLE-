@@ -10,6 +10,7 @@ use App\Models\AssignmentOfficer;
 use App\Models\OfficerReport;
 use App\Models\ReportAttachment;
 use App\Models\Schedule;
+use App\Models\User;
 use App\Services\GoogleSheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -95,6 +96,7 @@ class ReportController extends Controller
             }
 
             $execDateIso = $info['execution_date'];
+            $stDateIso = $info['st_date'] ?? null;
             $skDateIso = $info['sk_date'];
 
             return [
@@ -115,6 +117,11 @@ class ReportController extends Controller
                 'execution_date_label' => $execDateIso ? \Carbon\Carbon::parse($execDateIso)->translatedFormat('d M Y') : null,
                 'transport_cost' => $info['transport_cost'],
                 'daily_allowance' => $info['daily_allowance'],
+                'st_number' => $info['st_number'] ?? null,
+                'st_date' => $stDateIso ? \Carbon\Carbon::parse($stDateIso)->translatedFormat('d M Y') : null,
+                'st_date_iso' => $stDateIso,
+                'st_subject' => $info['st_subject'] ?? null,
+                'st_document_link' => $info['st_document_link'] ?? null,
                 'sk_number' => $info['sk_number'],
                 'sk_date' => $skDateIso ? \Carbon\Carbon::parse($skDateIso)->translatedFormat('d M Y') : null,
                 'sk_date_iso' => $skDateIso,
@@ -144,6 +151,7 @@ class ReportController extends Controller
                     $slot['assignment_title'] ?? '',
                     $slot['destination_location'] ?? '',
                     $slot['origin_location'] ?? '',
+                    $slot['st_number'] ?? '',
                     $slot['sk_number'] ?? '',
                 ])));
                 return str_contains($haystack, $searchLower);
@@ -220,25 +228,30 @@ class ReportController extends Controller
         $officerName = !empty($validated['officer_name']) ? $validated['officer_name'] : $user->name;
         $officerNik = !empty($validated['officer_nip']) ? $validated['officer_nip'] : ($user->nik ?: '-');
         $officerRank = !empty($validated['officer_rank']) ? $validated['officer_rank'] : ($user->rank ?: '-');
-        $officerPosition = !empty($validated['officer_position']) ? $validated['officer_position'] : ($user->position ?: 'Mitra BPS Kabupaten Kolaka Utara');
+        $officerPosition = User::normalizePosition($validated['officer_position'] ?? null, $user->role) ?: $user->resolved_position;
 
         $expenseItems = OfficerReport::buildExpenseItems(
             (array) $request->input('expense_descriptions', []),
             (array) $request->input('expense_amounts', [])
         );
-        $expenseTotal = OfficerReport::sumExpenseItems($expenseItems);
+        $translokExpense = !empty($expenseItems)
+            ? OfficerReport::sumTransportExpenseItems($expenseItems)
+            : (int) ($scheduleOfficerInfo['transport_cost'] ?? 0);
         $expenseReceiptPath = OfficerReport::storeUploadedExpenseReceipt($request);
 
-        if ($validated['action_type'] === 'submitted' && $expenseTotal > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
-            return back()->with('error', 'Total pengeluaran melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
+        if ($validated['action_type'] === 'submitted' && $translokExpense > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
+            return back()->with('error', 'Biaya translok melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
         }
 
         $assignment = !empty($validated['assignment_id']) ? Assignment::find($validated['assignment_id']) : null;
-        $basis = OfficerReport::resolveAuthoritativeBasis($assignment, $activityDate);
+        $basis = OfficerReport::resolveAuthoritativeBasis(
+            $assignment,
+            $activityDate,
+            $schedule,
+            $scheduleOfficerInfo['slot'] ?? null
+        );
 
-        $year = now()->format('Y');
-        $count = OfficerReport::whereYear('created_at', now()->year)->count() + 1;
-        $reportNumber = sprintf('LAP/%s/%04d', $year, $count);
+        $reportNumber = OfficerReport::generateUniqueReportNumber();
 
         $report = OfficerReport::create([
             'report_number' => $reportNumber,
@@ -354,7 +367,7 @@ class ReportController extends Controller
                 ->with('error', "Laporan '{$report->activity_title}' belum disetujui (ACC) oleh Admin. Tunggu persetujuan Admin terlebih dahulu untuk mengunduh atau mencetak PDF.");
         }
 
-        $report->load(['user', 'assignment', 'attachments']);
+        $report->load(['user', 'assignment', 'schedule.scheduleOfficers', 'attachments']);
         $pdf = Pdf::loadView('pdf.officer_report', compact('report'))->setPaper('a4', 'portrait');
         $filename = 'Laporan-Perjalanan-Dinas-' . str_replace(['/', '\\'], '-', $report->report_number ?: ('LAP-' . $report->id)) . '.pdf';
 
@@ -431,22 +444,32 @@ class ReportController extends Controller
             (array) $request->input('expense_descriptions', []),
             (array) $request->input('expense_amounts', [])
         );
-        $effectiveItems = !empty($expenseItems) ? $expenseItems : ($report->expense_items ?? []);
-        $expenseTotal = OfficerReport::sumExpenseItems($effectiveItems);
+        $translokExpense = !empty($expenseItems)
+            ? OfficerReport::sumTransportExpenseItems($expenseItems)
+            : $report->transport_expense;
         $expenseReceiptPath = OfficerReport::storeUploadedExpenseReceipt($request, $report->expense_receipt_path);
 
-        if ($validated['action_type'] === 'submitted' && $expenseTotal > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
-            return back()->with('error', 'Total pengeluaran melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
+        if ($validated['action_type'] === 'submitted' && $translokExpense > OfficerReport::RECEIPT_REQUIRED_THRESHOLD && empty($expenseReceiptPath)) {
+            return back()->with('error', 'Biaya translok melebihi Rp 170.000. Wajib melampirkan bukti nota/kuitansi sebelum mengajukan laporan ke Admin!')->withInput();
         }
 
         $assignment = !empty($validated['assignment_id']) ? Assignment::find($validated['assignment_id']) : null;
-        $authoritativeBasis = OfficerReport::resolveAuthoritativeBasis($assignment, $activityDate);
+        $targetScheduleForBasis = $schedule ?: ($report->schedule_id ? \App\Models\Schedule::with('scheduleOfficers')->find($report->schedule_id) : null);
+        $slotForBasis = $targetScheduleForBasis ? ($targetScheduleForBasis->getOfficerPerjadinInfo($report->user_id)['slot'] ?? null) : null;
+        $authoritativeBasis = OfficerReport::resolveAuthoritativeBasis($assignment, $activityDate, $targetScheduleForBasis, $slotForBasis);
         $assignmentChanged = ((int) ($validated['assignment_id'] ?? 0)) !== ((int) ($report->assignment_id ?? 0));
+        $scheduleChanged = $newScheduleId !== null && $newScheduleId !== (int) ($report->schedule_id ?? 0);
+        $hasSlotSpecificSt = $slotForBasis && (!empty($slotForBasis->st_number) || !empty($slotForBasis->st_date));
+        $defaultStNumber = OfficerReport::getMasterBasisSettings()['st_number'] ?? '';
+        $shouldRefreshSt = $assignmentChanged
+            || $scheduleChanged
+            || empty($report->st_number)
+            || ($hasSlotSpecificSt && (empty($report->st_number) || $report->st_number === $defaultStNumber || $report->st_number === $assignment?->st_number));
 
-        $basisDipa = (!$assignmentChanged && !empty($report->basis_dipa)) ? $report->basis_dipa : $authoritativeBasis['basis_dipa'];
-        $stNumber = (!$assignmentChanged && !empty($report->st_number)) ? $report->st_number : $authoritativeBasis['st_number'];
-        $stDate = (!$assignmentChanged && !empty($report->st_date)) ? $report->st_date : $authoritativeBasis['st_date'];
-        $basisSt = (!$assignmentChanged && !empty($report->basis_st)) ? $report->basis_st : $authoritativeBasis['basis_st'];
+        $basisDipa = (!$assignmentChanged && !$scheduleChanged && !empty($report->basis_dipa)) ? $report->basis_dipa : $authoritativeBasis['basis_dipa'];
+        $stNumber = !$shouldRefreshSt ? $report->st_number : $authoritativeBasis['st_number'];
+        $stDate = (!$shouldRefreshSt && !empty($report->st_date)) ? $report->st_date : $authoritativeBasis['st_date'];
+        $basisSt = (!$shouldRefreshSt && !empty($report->basis_st)) ? $report->basis_st : $authoritativeBasis['basis_st'];
 
         $report->update([
             'activity_date' => $activityDate,
@@ -460,7 +483,10 @@ class ReportController extends Controller
             'officer_nip' => !empty($validated['officer_nip']) ? $validated['officer_nip'] : ($report->officer_nip ?: (Auth::user()?->nik ?: '-')),
             'id_type' => $validated['id_type'] ?? ($report->id_type ?? 'NIK'),
             'officer_rank' => !empty($validated['officer_rank']) ? $validated['officer_rank'] : ($report->officer_rank ?: (Auth::user()?->rank ?: '-')),
-            'officer_position' => !empty($validated['officer_position']) ? $validated['officer_position'] : ($report->officer_position ?: (Auth::user()?->position ?: 'Mitra BPS Kabupaten Kolaka Utara')),
+            'officer_position' => User::normalizePosition(
+                !empty($validated['officer_position']) ? $validated['officer_position'] : ($report->officer_position ?: Auth::user()?->position),
+                ($report->user ?? Auth::user())?->role
+            ) ?: (($report->user ?? Auth::user())?->resolved_position ?? User::DEFAULT_MITRA_POSITION),
             'basis_dipa' => $basisDipa,
             'basis_st' => $basisSt,
             'st_number' => $stNumber,
@@ -536,14 +562,13 @@ class ReportController extends Controller
 
         $title = $report->activity_title;
         $id = $report->id;
-        AdminNotification::where('report_id', $id)->delete();
-        $report->delete();
+        $report->forceDeleteWithCleanup();
 
         if ($this->sheetService->isConfigured()) {
             $this->sheetService->delete('officer_reports', $id, true);
         }
 
-        return back()->with('success', "Draft laporan '{$title}' berhasil dihapus.");
+        return back()->with('success', "Draft laporan '{$title}' berhasil dihapus permanen dari database.");
     }
 
     private function validateReportRequest(Request $request): array
@@ -635,7 +660,7 @@ class ReportController extends Controller
             $updates['rank'] = $validated['officer_rank'];
         }
         if (empty($user->position) && !empty($validated['officer_position'])) {
-            $updates['position'] = $validated['officer_position'];
+            $updates['position'] = User::normalizePosition($validated['officer_position'], $user->role);
         }
 
         if (!empty($updates)) {

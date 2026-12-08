@@ -1234,6 +1234,7 @@
         const skDateEl = document.getElementById('create_sched_sk_date');
         const skSubjEl = document.getElementById('create_sched_sk_subject');
         const skLinkEl = document.getElementById('create_sched_sk_document_link');
+        const makEl = document.getElementById('create_sched_kode_MAK');
 
         const source = (asgnId && assignmentBasisMap[asgnId]) ? assignmentBasisMap[asgnId] : masterBasisDefaults;
 
@@ -1242,6 +1243,7 @@
         if (skDateEl && !skDateEl.value) skDateEl.value = '';
         if (skSubjEl && !skSubjEl.value) skSubjEl.value = '';
         if (skLinkEl && !skLinkEl.value) skLinkEl.value = '';
+        if (makEl && !makEl.value) makEl.value = '';
         if (typeof syncBasisSkLinkPreview === 'function') {
             syncBasisSkLinkPreview('create_sched');
         }

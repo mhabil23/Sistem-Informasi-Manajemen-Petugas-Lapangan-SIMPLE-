@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -41,6 +42,10 @@ class ProfileController extends Controller
         // Pastikan petugas dan pegawai tidak dapat mengubah email maupun username
         if (! $user->isAdmin()) {
             unset($validated['email'], $validated['username']);
+        }
+
+        if (array_key_exists('position', $validated)) {
+            $validated['position'] = User::normalizePosition($validated['position'], $user->role);
         }
 
         $user->update($validated);

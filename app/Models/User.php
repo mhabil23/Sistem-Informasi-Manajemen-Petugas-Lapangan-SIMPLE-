@@ -15,6 +15,64 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, SoftDeletes;
 
+    public const DEFAULT_MITRA_POSITION = 'Mitra';
+    public const DEFAULT_PEGAWAI_POSITION = 'Pegawai BPS Kabupaten Kolaka Utara';
+
+    /**
+     * Cek apakah teks jabatan merujuk pada kategori jabatan Mitra (mis. Mitra Pendataan / Pengolahan).
+     */
+    public static function isMitraPosition(?string $position, ?string $role = null): bool
+    {
+        $trimmed = trim((string) ($position ?? ''));
+        if ($trimmed === '') {
+            return false;
+        }
+
+        if (preg_match('/^mitra(?:\b|[\s\(\/\-:])/i', $trimmed) === 1) {
+            return true;
+        }
+
+        if ($role === 'petugas' && preg_match('/^(?:pendataan|pengolahan|pencacahan)(?:\s*(?:dan|&|\/|,)\s*(?:pendataan|pengolahan|pencacahan))*$/i', $trimmed) === 1) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Normalisasi jabatan: varian jabatan Mitra diringkas menjadi "Mitra",
+     * sedangkan jabatan pegawai/non-mitra dipertahankan apa adanya.
+     */
+    public static function normalizePosition(?string $position, ?string $role = null): ?string
+    {
+        $trimmed = trim((string) ($position ?? ''));
+        if ($trimmed === '' || $trimmed === '-') {
+            return $role === 'petugas' ? self::DEFAULT_MITRA_POSITION : null;
+        }
+
+        if (!in_array($role, ['pegawai', 'admin'], true) && self::isMitraPosition($trimmed, $role)) {
+            return self::DEFAULT_MITRA_POSITION;
+        }
+
+        return $trimmed;
+    }
+
+    public function getResolvedPositionAttribute(): string
+    {
+        $trimmed = trim((string) ($this->position ?? ''));
+        if ($trimmed !== '' && $trimmed !== '-') {
+            if (!in_array($this->role, ['pegawai', 'admin'], true) && self::isMitraPosition($trimmed, $this->role)) {
+                return self::DEFAULT_MITRA_POSITION;
+            }
+
+            return $trimmed;
+        }
+
+        return in_array($this->role, ['pegawai', 'admin'], true)
+            ? self::DEFAULT_PEGAWAI_POSITION
+            : self::DEFAULT_MITRA_POSITION;
+    }
+
     protected $fillable = [
         'name',
         'username',

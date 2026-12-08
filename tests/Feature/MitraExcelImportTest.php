@@ -303,4 +303,49 @@ class MitraExcelImportTest extends TestCase
         $this->assertStringContainsString('Penata Muda / IIIa', $pdfHtml);
         $this->assertStringContainsString('Statistisi Ahli Pertama', $pdfHtml);
     }
+
+    public function test_mitra_positions_pendataan_or_pengolahan_normalize_to_mitra_only(): void
+    {
+        $csvImport = "\xEF\xBB\xBF" .
+            "SOBAT ID,Nama Lengkap,NIK / NIP,Email,No Telp,Jabatan,Alamat Kecamatan\n" .
+            "740822020333,Siti Nurhaliza,74080123030400005,siti.pendataan@bps.go.id,081234567891,Mitra Pendataan,Lasusua\n" .
+            "740822020334,Budi Santoso,74080123030400006,budi.gabungan@bps.go.id,081234567892,\"Mitra (Pendataan dan Pengolahan)\",Pakue\n";
+
+        $file = UploadedFile::fake()->createWithContent('import_mitra_only.csv', $csvImport);
+
+        $previewRes = $this->actingAs($this->admin)->postJson(route('admin.users.preview-mitra'), [
+            'excel_file' => $file,
+        ]);
+        $previewRes->assertOk();
+        $previewRes->assertJsonPath('mitra.0.position', 'Mitra');
+        $previewRes->assertJsonPath('mitra.1.position', 'Mitra');
+
+        $this->actingAs($this->admin)->post(route('admin.users.import-mitra'), [
+            'excel_file' => $file,
+        ])->assertSessionHas('success');
+
+        $siti = User::where('email', 'siti.pendataan@bps.go.id')->firstOrFail();
+        $budi = User::where('email', 'budi.gabungan@bps.go.id')->firstOrFail();
+        $this->assertSame('Mitra', $siti->position);
+        $this->assertSame('Mitra', $budi->position);
+
+        // Existing legacy OfficerReport still storing 'Mitra Pendataan' resolves to 'Mitra' in PDF
+        $legacyReport = \App\Models\OfficerReport::create([
+            'report_number' => 'LAP/2026/8802',
+            'user_id' => $siti->id,
+            'officer_name' => $siti->name,
+            'officer_nip' => $siti->nik,
+            'officer_rank' => '-',
+            'officer_position' => 'Mitra Pendataan',
+            'activity_date' => '2026-12-05',
+            'activity_title' => 'Survei Uji Jabatan Mitra',
+            'work_description' => 'Melaksanakan pendataan lapangan.',
+            'status' => 'submitted',
+        ]);
+
+        $this->assertSame('Mitra', $legacyReport->resolved_officer_position);
+        $pdfHtml = view('pdf.officer_report', ['report' => $legacyReport->fresh('user')])->render();
+        $this->assertStringContainsString('<td class="val-col">Mitra</td>', $pdfHtml);
+        $this->assertStringNotContainsString('Mitra Pendataan', $pdfHtml);
+    }
 }

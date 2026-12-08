@@ -259,11 +259,6 @@ class DashboardController extends Controller
         $reportsApproved = OfficerReport::where('status', 'approved')->count();
         $reportsRevision = OfficerReport::where('status', 'revision_needed')->count();
         $unreadAdminNotifsCount = AdminNotification::unread()->count();
-        $incomingApprovalReports = OfficerReport::with(['user', 'assignment'])
-            ->whereIn('status', ['submitted', 'reviewing', 'draft'])
-            ->latest('created_at')
-            ->take(8)
-            ->get();
 
         // Data dropdown filter
         $assignmentsList = Assignment::orderBy('title')->get();
@@ -312,7 +307,6 @@ class DashboardController extends Controller
             'reportsApproved',
             'reportsRevision',
             'unreadAdminNotifsCount',
-            'incomingApprovalReports',
             'assignmentsList',
             'selectedAssignment',
             'districtsList',

@@ -41,13 +41,13 @@
         <!-- Pratinjau Bukti Nota / Kuitansi dari Petugas (Hanya Lihat di Admin, Unggah Hanya di Sisi Petugas) -->
         <div id="{{ $prefix }}_receipt_box" class="rounded border border-secondary-subtle overflow-hidden mt-2" data-has-receipt="0">
             <div id="{{ $prefix }}_receipt_header" class="py-1.5 px-3 fw-bold small d-flex flex-wrap justify-content-between align-items-center gap-1 bg-light text-secondary">
-                <span><i class="bi bi-file-earmark-image me-1"></i> BUKTI NOTA / KUITANSI PENGELUARAN PETUGAS (&gt; Rp 170.000 WAJIB)</span>
+                <span><i class="bi bi-file-earmark-image me-1"></i> BUKTI NOTA / KUITANSI PENGELUARAN PETUGAS (BIAYA TRANSLOK &gt; Rp 170.000 WAJIB)</span>
                 <span id="{{ $prefix }}_receipt_badge" class="badge bg-secondary rounded-pill" style="font-size: 0.68rem;">Opsional (&le; 170rb)</span>
             </div>
             <div class="p-2.5 bg-white">
                 <div id="{{ $prefix }}_receipt_alert" class="alert alert-danger py-2 px-2.5 small mb-2 d-none d-flex align-items-center gap-1.5" style="font-size: 0.76rem;">
                     <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                    <span>Total pengeluaran melebihi <strong>Rp 170.000</strong>, tetapi Petugas belum melampirkan bukti nota/kuitansi. Minta petugas mengunggah nota sebelum laporan dapat di-ACC!</span>
+                    <span>Biaya translok melebihi <strong>Rp 170.000</strong>, tetapi Petugas belum melampirkan bukti nota/kuitansi. Minta petugas mengunggah nota sebelum laporan dapat di-ACC!</span>
                 </div>
 
                 <div id="{{ $prefix }}_receipt_existing" class="d-none">
