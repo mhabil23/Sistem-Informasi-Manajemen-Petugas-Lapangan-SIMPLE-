@@ -280,7 +280,7 @@
                 <option value="">-- Pilih Agenda --</option>
                 @foreach(($agendas ?? collect()) as $ag)
                     <option value="{{ $ag->id }}" data-assignment="{{ $ag->assignment_id }}" {{ request('schedule_id') == $ag->id ? 'selected' : '' }}>
-                        {{ $ag->title }}@if($ag->start_time) ({{ \Carbon\Carbon::parse($ag->start_time)->format('d M Y') }})@endif
+                        {{ $ag->title }}
                     </option>
                 @endforeach
             </select>
