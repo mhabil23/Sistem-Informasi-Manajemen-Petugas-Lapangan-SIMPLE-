@@ -849,7 +849,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN <span class="text-danger">*</span></label>
-                            <input type="number" name="perjadin_quota" id="officer_perjadin_quota" class="form-control" min="0" max="1" step="1" required oninput="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()" onchange="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()">
+                            <input type="number" name="perjadin_quota" id="officer_perjadin_quota" class="form-control" min="0" step="1" required oninput="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()" onchange="clampPerjadinQuotaInput(this); syncOfficerBasisRequired()">
                         </div>
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN <span class="text-danger">*</span></label>
@@ -1252,7 +1252,7 @@
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN</label>
-                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" max="1" step="1" value="{{ min(1, max(0, (int) ($schedule->perjadin_quota ?? 1))) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
+                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" step="1" value="{{ max(0, (int) ($schedule->perjadin_quota ?? 1)) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN</label>
@@ -1417,7 +1417,7 @@
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">JUMLAH PERJADIN</label>
-                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" max="1" step="1" value="{{ min(1, max(0, (int) ($schedule->perjadin_quota ?? 1))) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
+                                <input type="number" name="perjadin_quota" class="form-control form-control-sm" min="0" step="1" value="{{ max(0, (int) ($schedule->perjadin_quota ?? 1)) }}" oninput="clampPerjadinQuotaInput(this)" onchange="clampPerjadinQuotaInput(this)">
                             </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label small fw-semibold text-secondary mb-1">SATUAN PERJADIN</label>
@@ -1734,7 +1734,7 @@
         const rawOfficerPerjadin = (officer.perjadin_quota !== null && officer.perjadin_quota !== undefined)
             ? parseInt(officer.perjadin_quota, 10)
             : 1;
-        document.getElementById('officer_perjadin_quota').value = (rawOfficerPerjadin === 0) ? 0 : 1;
+        document.getElementById('officer_perjadin_quota').value = isNaN(rawOfficerPerjadin) ? 1 : Math.max(0, rawOfficerPerjadin);
         const rawUnit = officer.perjadin_unit ? String(officer.perjadin_unit).toUpperCase() : '';
         document.getElementById('officer_perjadin_unit').value = rawUnit;
         if (typeof syncPerjadinCostFields === 'function') {
@@ -1811,10 +1811,10 @@
         const raw = String(input.value || '').trim();
         if (raw === '') return;
         const num = parseInt(raw, 10);
-        if (isNaN(num) || num <= 0) {
+        if (isNaN(num) || num < 0) {
             input.value = 0;
         } else {
-            input.value = 1;
+            input.value = num;
         }
     }
 

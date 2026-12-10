@@ -216,7 +216,7 @@ class ScheduleController extends Controller
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
             'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
@@ -420,7 +420,7 @@ class ScheduleController extends Controller
             'officer_status' => ['nullable', Rule::in(['active', 'inactive'])],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
             'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
@@ -431,8 +431,7 @@ class ScheduleController extends Controller
             'sk_document_link' => ['nullable', 'string', 'max:500'],
             'kode_MAK' => ['nullable', 'string', 'max:100'],
         ], [
-            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
-            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
+            'perjadin_quota.min' => 'Jumlah perjadin minimal 0.',
         ]);
 
         if (!empty($validated['origin_location']) || array_key_exists('destination_location', $validated)) {
@@ -783,15 +782,14 @@ class ScheduleController extends Controller
             'user_id' => ['nullable', 'exists:users,id'],
             'sample_quota' => ['nullable', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['nullable', 'integer', 'min:0', 'max:1'],
+            'perjadin_quota' => ['nullable', 'integer', 'min:0'],
             'perjadin_unit' => ['nullable', Rule::in(['OK', 'OP', 'ok', 'op'])],
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
             'execution_date' => ['nullable', 'date'],
             'destination_location' => ['nullable', 'string', 'max:255'],
         ], [
-            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
-            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
+            'perjadin_quota.min' => 'Jumlah perjadin minimal 0.',
         ]);
 
         $sampleQuota = isset($validated['sample_quota']) ? (int) $validated['sample_quota'] : ($schedule->sample_quota ?? 0);
@@ -886,7 +884,7 @@ class ScheduleController extends Controller
             'execution_date' => ['nullable', 'date'],
             'sample_quota' => ['required', 'integer', 'min:0'],
             'sample_unit' => ['nullable', 'string', 'max:50'],
-            'perjadin_quota' => ['required', 'integer', 'min:0', 'max:1'],
+            'perjadin_quota' => ['required', 'integer', 'min:0'],
             'perjadin_unit' => ['required', Rule::in(['OK', 'OP', 'ok', 'op'])],
             'transport_cost' => ['nullable', 'string', 'max:30'],
             'daily_allowance' => ['nullable', 'string', 'max:30'],
@@ -902,8 +900,7 @@ class ScheduleController extends Controller
             'is_active' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
         ], [
-            'perjadin_quota.min' => 'Jumlah perjadin hanya boleh diisi 0 atau 1.',
-            'perjadin_quota.max' => 'Jumlah perjadin hanya boleh diisi 0 atau 1. Gunakan tombol Duplikat jika petugas memiliki lebih dari 1 perjadin.',
+            'perjadin_quota.min' => 'Jumlah perjadin minimal 0.',
         ]);
 
         $perjadinUnit = strtoupper(trim($validated['perjadin_unit']));
@@ -1708,7 +1705,7 @@ class ScheduleController extends Controller
             $sampleUnit = !empty($sampleUnitVal) ? trim($sampleUnitVal) : 'Rumah Tangga';
 
             $perjadinQuotaVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
-            $perjadinQuota = is_numeric($perjadinQuotaVal) ? min(1, max(0, (int) $perjadinQuotaVal)) : 1;
+            $perjadinQuota = is_numeric($perjadinQuotaVal) ? max(0, (int) $perjadinQuotaVal) : 1;
 
             $perjadinUnitVal = strtoupper(trim((string) $this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'], 'OK')));
             $perjadinUnit = str_contains($perjadinUnitVal, 'OP') ? 'OP' : 'OK';
@@ -1828,8 +1825,8 @@ class ScheduleController extends Controller
 
             $perjadinVal = $this->findColValue($row, ['jumlahperjadin', 'jmlperjadin', 'perjadin', 'kuotaperjadin']);
             $rawPerjadin = is_numeric($perjadinVal) ? (int) $perjadinVal : 1;
-            $perjadinClamped = ($rawPerjadin > 1);
-            $perjadinQuota = min(1, max(0, $rawPerjadin));
+            $perjadinClamped = false;
+            $perjadinQuota = max(0, $rawPerjadin);
 
             $perjadinUnit = Schedule::parsePerjadinUnitFromExcel(
                 $cleanDash($this->findColValue($row, ['satuanperjadin', 'tipeperjadin', 'jenisperjadin'])),

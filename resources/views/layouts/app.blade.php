@@ -25,6 +25,9 @@
     <link rel="stylesheet" href="{{ asset('css/app-custom.css') }}?v={{ file_exists(public_path('css/app-custom.css')) ? filemtime(public_path('css/app-custom.css')) : time() }}">
 
     @stack('styles')
+
+    <!-- Global Responsive & Anti-Overlap Overrides -->
+    <link rel="stylesheet" href="{{ asset('css/responsive-fix.css') }}?v={{ file_exists(public_path('css/responsive-fix.css')) ? filemtime(public_path('css/responsive-fix.css')) : time() }}">
 </head>
 <body>
     @php

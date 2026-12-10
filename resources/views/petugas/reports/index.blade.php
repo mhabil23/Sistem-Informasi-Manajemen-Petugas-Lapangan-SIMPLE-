@@ -824,9 +824,9 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-semibold text-secondary">
-                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas
+                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas <span class="text-danger">*</span>
                                     </label>
-                                    <input type="text" name="destination_location" id="create_destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" oninput="document.getElementById('create_activity_location').value = this.value">
+                                    <input type="text" name="destination_location" id="create_destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" required oninput="document.getElementById('create_activity_location').value = this.value">
                                     <input type="hidden" name="activity_location" id="create_activity_location">
                                 </div>
                             </div>
@@ -893,11 +893,17 @@
                             </div>
 
                             <div class="mb-1">
+                                @php $isOrganik = in_array(auth()->user()->role, ['pegawai', 'admin'], true); @endphp
                                 <label class="form-label small fw-bold text-dark mb-1">
-                                    <i class="bi bi-pen-fill text-primary me-1"></i> Tanda Tangan Pelaksana (Wajib Gores Langsung di Layar):
+                                    <i class="bi bi-pen-fill text-primary me-1"></i>
+                                    @if($isOrganik)
+                                        Tanda Tangan Pelaksana (Opsional untuk Pegawai Organik):
+                                    @else
+                                        Tanda Tangan Pelaksana (Wajib Gores Langsung di Layar) <span class="text-danger">*</span>:
+                                    @endif
                                 </label>
                                 <div class="p-2 bg-light border rounded text-center">
-                                    <canvas id="create_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
+                                    <canvas id="create_sig_canvas" class="border bg-white rounded shadow-sm" width="680" height="240" style="touch-action: none; cursor: crosshair; width: 100%; max-width: 680px; height: 220px; display: block; margin: 0 auto;"></canvas>
                                     <div class="d-flex justify-content-between align-items-center mt-2 px-1">
                                         <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan di kotak atas menggunakan jari / mouse</small>
                                         <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearCreateCanvas()">
@@ -1038,9 +1044,9 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-semibold text-secondary">
-                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas
+                                        <i class="bi bi-geo-alt-fill text-danger me-1"></i> Lokasi Tujuan / Wilayah Tugas <span class="text-danger">*</span>
                                     </label>
-                                    <input type="text" id="edit_destination_location" name="destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" oninput="document.getElementById('edit_activity_location').value = this.value">
+                                    <input type="text" id="edit_destination_location" name="destination_location" class="form-control" placeholder="Contoh: Kecamatan Batu Putih" required oninput="document.getElementById('edit_activity_location').value = this.value">
                                     <input type="hidden" id="edit_activity_location" name="activity_location">
                                 </div>
                             </div>
@@ -1113,10 +1119,15 @@
 
                             <div class="mb-1">
                                 <label class="form-label small fw-bold text-dark mb-1">
-                                    <i class="bi bi-pen-fill text-primary me-1"></i> Perbarui Tanda Tangan (Gores Langsung di Layar - Opsional):
+                                    <i class="bi bi-pen-fill text-primary me-1"></i>
+                                    @if($isOrganik)
+                                        Perbarui Tanda Tangan (Gores Langsung di Layar - Opsional):
+                                    @else
+                                        Perbarui Tanda Tangan (Wajib jika belum ada Tanda Tangan) <span class="text-danger">*</span>:
+                                    @endif
                                 </label>
                                 <div class="p-2 bg-light border rounded text-center">
-                                    <canvas id="edit_sig_canvas" class="border bg-white rounded shadow-sm" width="500" height="160" style="touch-action: none; cursor: crosshair; max-width: 100%; display: inline-block;"></canvas>
+                                    <canvas id="edit_sig_canvas" class="border bg-white rounded shadow-sm" width="680" height="240" style="touch-action: none; cursor: crosshair; width: 100%; max-width: 680px; height: 220px; display: block; margin: 0 auto;"></canvas>
                                     <div class="d-flex justify-content-between align-items-center mt-2 px-1">
                                         <small class="text-muted"><i class="bi bi-cursor-fill me-1"></i> Goreskan tanda tangan baru jika ingin mengganti</small>
                                         <button type="button" class="btn btn-sm btn-outline-danger" onclick="clearEditCanvas()">
@@ -1507,6 +1518,17 @@
                 if (createSigPad && createSigPad.hasDrawn()) {
                     document.getElementById('create_signature_data').value = createSigPad.toDataURL();
                 }
+
+                const createSigVal = document.getElementById('create_signature_data')?.value || '';
+                if (!IS_ORGANIK && (!createSigPad || !createSigPad.hasDrawn()) && !createSigVal) {
+                    e.preventDefault();
+                    alert('Tanda tangan pelaksana wajib diisi untuk petugas Mitra.');
+                    const sigCanvas = document.getElementById('create_sig_canvas');
+                    if (sigCanvas) {
+                        sigCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    return false;
+                }
             });
         }
 
@@ -1558,12 +1580,25 @@
                 if (editSigPad && editSigPad.hasDrawn()) {
                     document.getElementById('edit_signature_data').value = editSigPad.toDataURL();
                 }
+
+                const editHasExistingSig = !document.getElementById('edit_current_sig_container')?.classList.contains('d-none');
+                const editSigVal = document.getElementById('edit_signature_data')?.value || '';
+                if (!IS_ORGANIK && !editHasExistingSig && (!editSigPad || !editSigPad.hasDrawn()) && !editSigVal) {
+                    e.preventDefault();
+                    alert('Tanda tangan pelaksana wajib diisi untuk petugas Mitra.');
+                    const sigCanvas = document.getElementById('edit_sig_canvas');
+                    if (sigCanvas) {
+                        sigCanvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    return false;
+                }
             });
         }
     });
 
     const ADMIN_BASIS_DEFAULTS = @json($basisDefaults);
     const AUTH_OFFICER_NAME = @json(auth()->user()->name);
+    const IS_ORGANIK = @json($isOrganik);
     const ALL_SCHEDULES = @json($mySchedules);
 
     // ==============================================================

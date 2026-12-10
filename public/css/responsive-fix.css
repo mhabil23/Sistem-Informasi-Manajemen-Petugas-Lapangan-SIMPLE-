@@ -1,0 +1,256 @@
+/* ==========================================================================
+   SIMPEL - Global Responsive & Anti-Overlap Layout Fixes
+   Loaded AFTER @stack('styles') so it adapts all Admin & Petugas views
+   cleanly to any screen width/height (Desktop, Laptop, Tablet, Smartphone).
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+.sp-wrapper,
+.sp-main,
+.sp-content,
+.container-fluid,
+.petugas-container,
+.bento-dashboard-wrapper {
+    max-width: 100%;
+    min-width: 0;
+}
+
+/* Ensure flex & grid children never force horizontal overflow */
+.row > [class*="col-"],
+.d-flex > * {
+    min-width: 0;
+}
+
+/* ==========================================================================
+   1. NAVBAR & PAGE HEADER ANTI-OVERLAP
+   ========================================================================== */
+.sp-navbar {
+    max-width: 100%;
+    overflow: visible !important;
+    position: relative;
+    z-index: 1030;
+}
+
+.sp-navbar .dropdown-menu {
+    z-index: 1050;
+}
+
+/* Ensure cards containing Bootstrap dropdowns never clip dropdown menus */
+.bento-card:has(.dropdown),
+.bento-table-card:has(.dropdown),
+.sp-card:has(.dropdown) {
+    overflow: visible !important;
+}
+
+.sp-page-title {
+    max-width: 100% !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   2. BENTO HEADERS, BADGE GROUPS & ACTION TOOLBARS
+   ========================================================================== */
+.bento-table-card,
+.bento-card,
+.bento-card-clean {
+    max-width: 100%;
+}
+
+.bento-table-header {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 0.75rem 1rem !important;
+}
+
+.bento-table-header > * {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Fix Manajemen Pengguna stat badges clipping/overlapping action buttons */
+.user-stats-scroll {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 0.35rem !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    max-width: 100% !important;
+}
+
+.user-action-buttons {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 0.45rem !important;
+    max-width: 100%;
+}
+
+/* ==========================================================================
+   3. TABLES: ADAPTIVE WIDTHS & SMOOTH SCROLL (NO SQUISHING / CLIPPING)
+   ========================================================================== */
+.bento-table-container-fixed,
+.table-responsive {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 768px) {
+    .bento-table-fixed,
+    .bento-table {
+        table-layout: auto !important;
+        width: 100% !important;
+        min-width: 100%;
+    }
+
+    .bento-table-fixed th,
+    .bento-table thead th {
+        white-space: nowrap;
+        vertical-align: middle;
+        padding: 0.7rem 0.65rem;
+    }
+
+    .bento-table-fixed td,
+    .bento-table tbody td {
+        overflow: visible !important;
+        vertical-align: middle;
+        padding: 0.7rem 0.65rem;
+        word-break: break-word;
+    }
+
+    /* Keep action buttons aligned on one row without clipping */
+    .bento-table-fixed td:last-child,
+    .bento-table tbody td:last-child {
+        white-space: nowrap !important;
+    }
+
+    /* Prevent .text-truncate inside auto tables from collapsing too narrow */
+    .bento-table-fixed td .text-truncate,
+    .bento-table td .text-truncate {
+        max-width: 240px;
+    }
+}
+
+/* ==========================================================================
+   4. FILTER FORMS & INPUT GROUPS
+   ========================================================================== */
+.bento-card form.row,
+.sp-card-body form.row {
+    --bs-gutter-y: 0.5rem;
+}
+
+.form-select,
+.form-control {
+    max-width: 100%;
+}
+
+/* ==========================================================================
+   5. SMARTPHONE (< 768px) CLEAN STACKING & CARD TABLES
+   ========================================================================== */
+@media (max-width: 767.98px) {
+    .sp-content {
+        padding: 0.85rem 0.75rem !important;
+    }
+
+    .sp-main-petugas .sp-content {
+        padding: 0.85rem 0.75rem 2.25rem !important;
+    }
+
+    /* Prevent overly aggressive full-width rule on small icon/inline buttons */
+    .sp-content .row.align-items-center.mb-4 .input-group button,
+    .sp-content .row.align-items-center.mb-4 .bento-action-btn,
+    .sp-content .row.align-items-center.mb-4 .btn-sm {
+        width: auto;
+        display: inline-flex;
+    }
+
+    .bento-table-header {
+        padding: 0.85rem 1rem !important;
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.65rem !important;
+    }
+
+    .bento-table-header > div:last-child,
+    .user-action-buttons {
+        width: 100% !important;
+        justify-content: flex-start !important;
+    }
+
+    .user-action-buttons .btn {
+        flex: 1 1 calc(50% - 0.45rem);
+        justify-content: center;
+        text-align: center;
+        white-space: normal;
+        font-size: 0.78rem !important;
+        padding: 0.45rem 0.6rem !important;
+    }
+
+    /* Mobile card tables (views that use data-label card layout) */
+    .bento-table tr,
+    .bento-table-card .bento-table-fixed tr {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    .bento-table td,
+    .bento-table-card .bento-table-fixed td {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+
+    /* Standard tables on mobile (without data-label) stay cleanly scrollable */
+    .bento-table-fixed:not(:has(td[data-label])) {
+        table-layout: auto !important;
+        min-width: 680px;
+    }
+
+    .bento-table-fixed:not(:has(td[data-label])) th,
+    .bento-table-fixed:not(:has(td[data-label])) td {
+        white-space: nowrap;
+    }
+
+    /* Petugas cards & bottom nav spacing */
+    .sp-wrapper-petugas {
+        padding-bottom: 76px !important;
+    }
+
+    .petugas-hero-card,
+    .petugas-notif-box,
+    .petugas-sketch-btn {
+        max-width: 100%;
+        overflow-wrap: break-word;
+    }
+
+    .sp-bottom-nav-item {
+        min-width: 0;
+        padding: 0.25rem 0.15rem;
+    }
+}
+
+/* Extra small screens (< 420px) */
+@media (max-width: 419.98px) {
+    .user-action-buttons .btn {
+        flex: 1 1 100%;
+    }
+}
