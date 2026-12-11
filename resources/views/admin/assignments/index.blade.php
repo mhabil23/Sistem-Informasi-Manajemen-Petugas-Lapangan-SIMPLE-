@@ -1254,6 +1254,9 @@
             }
 
             // 2. Deteksi petugas dari berkas Excel
+            if (typeof officerPickerClearAll === 'function') {
+                officerPickerClearAll('create_asgn');
+            }
             let matchedCount = 0;
             if (data.matched_officer_ids && data.matched_officer_ids.length > 0) {
                 data.matched_officer_ids.forEach(id => {
@@ -1263,9 +1266,9 @@
                         matchedCount++;
                     }
                 });
-                if (typeof officerPickerSyncCount === 'function') {
-                    officerPickerSyncCount('create_asgn');
-                }
+            }
+            if (typeof officerPickerSyncCount === 'function') {
+                officerPickerSyncCount('create_asgn');
             }
 
             // 3. Display informative success feedback

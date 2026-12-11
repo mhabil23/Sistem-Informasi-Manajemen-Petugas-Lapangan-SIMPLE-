@@ -1163,21 +1163,12 @@ class AssignmentController extends Controller
         $unmatchedOfficers = [];
 
         foreach ($officerSummary as $name => $info) {
-            $matchedUser = null;
-            if (!empty($info['nik'])) {
-                $targetNik = preg_replace('/\s+/', '', strtolower($info['nik']));
-                $matchedUser = $allOfficers->first(function ($u) use ($targetNik) {
-                    return $u->nik && preg_replace('/\s+/', '', strtolower((string) $u->nik)) === $targetNik;
-                });
-            }
-            if (!$matchedUser && !empty($info['id_sobat'])) {
-                $matchedUser = $allOfficers->firstWhere('sobat_id', $info['id_sobat']);
-            }
-            if (!$matchedUser) {
-                $matchedUser = $allOfficers->first(function ($u) use ($name) {
-                    return strtolower(trim($u->name)) === strtolower(trim($name));
-                });
-            }
+            $matchedUser = $this->findMatchingOfficer(
+                $allOfficers,
+                (string) $name,
+                (string) ($info['nik'] ?? ''),
+                (string) ($info['id_sobat'] ?? '')
+            );
 
             if ($matchedUser) {
                 $matchedIds[] = $matchedUser->id;
@@ -1205,6 +1196,87 @@ class AssignmentController extends Controller
         ]);
     }
 
+    private function normalizePersonName(string $name): string
+    {
+        return mb_strtolower(preg_replace('/\s+/', ' ', trim($name)) ?? '', 'UTF-8');
+    }
+
+    /**
+     * Match an officer from Excel prioritizing Name+NIK and exact/normalized Name
+     * so copied or swapped NIPs in Excel do not collapse distinct officers.
+     */
+    private function findMatchingOfficer($allOfficers, string $name, string $nikClean = '', string $idSobat = ''): ?User
+    {
+        $targetName = $this->normalizePersonName($name);
+        $targetNik = preg_replace('/\s+/', '', strtolower(trim($nikClean))) ?? '';
+        $targetSobat = trim($idSobat);
+
+        if ($targetName !== '' && $targetNik !== '') {
+            $bothMatch = $allOfficers->first(function ($u) use ($targetName, $targetNik) {
+                $uNik = $u->nik ? (preg_replace('/\s+/', '', strtolower((string) $u->nik)) ?? '') : '';
+                return $uNik === $targetNik && $this->normalizePersonName((string) $u->name) === $targetName;
+            });
+            if ($bothMatch) {
+                return $bothMatch;
+            }
+        }
+
+        if ($targetName !== '') {
+            $nameMatches = $allOfficers->filter(function ($u) use ($targetName) {
+                return $this->normalizePersonName((string) $u->name) === $targetName;
+            });
+
+            if ($nameMatches->count() === 1) {
+                return $nameMatches->first();
+            }
+
+            if ($nameMatches->count() > 1) {
+                if ($targetNik !== '') {
+                    $byNik = $nameMatches->first(fn($u) => $u->nik && (preg_replace('/\s+/', '', strtolower((string) $u->nik)) ?? '') === $targetNik);
+                    if ($byNik) {
+                        return $byNik;
+                    }
+                }
+                if ($targetSobat !== '') {
+                    $bySobat = $nameMatches->firstWhere('sobat_id', $targetSobat);
+                    if ($bySobat) {
+                        return $bySobat;
+                    }
+                }
+                return $nameMatches->first();
+            }
+
+            $alphaTarget = preg_replace('/[^a-z0-9]/', '', $targetName) ?? '';
+            if ($alphaTarget !== '') {
+                $fuzzyMatches = $allOfficers->filter(function ($u) use ($alphaTarget) {
+                    $alphaUser = preg_replace('/[^a-z0-9]/', '', $this->normalizePersonName((string) $u->name)) ?? '';
+                    return $alphaUser === $alphaTarget;
+                });
+                if ($fuzzyMatches->count() === 1) {
+                    return $fuzzyMatches->first();
+                }
+            }
+        }
+
+        if ($targetNik !== '') {
+            $nikMatch = $allOfficers->first(function ($u) use ($targetNik) {
+                return $u->nik && (preg_replace('/\s+/', '', strtolower((string) $u->nik)) ?? '') === $targetNik;
+            });
+            if ($nikMatch) {
+                return $nikMatch;
+            }
+        }
+
+        if ($targetSobat !== '') {
+            $sobatMatch = $allOfficers->firstWhere('sobat_id', $targetSobat);
+            if ($sobatMatch) {
+                return $sobatMatch;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Process parsed Excel/CSV rows and attach officers and respondents to an assignment.
      */
@@ -1213,6 +1285,7 @@ class AssignmentController extends Controller
         $createdOfficers = 0;
         $assignedOfficers = 0;
         $createdRespondents = 0;
+        $allOfficers = User::fieldStaff()->get();
 
         foreach ($parsedRows as $row) {
             $namaPetugas = trim($row['nama_petugas'] ?? '');
@@ -1232,18 +1305,8 @@ class AssignmentController extends Controller
                 continue;
             }
 
-            // 1. Find or create officer (prioritize NIK/NIP, then ID SOBAT, then Name)
-            $officer = null;
-            if ($nikClean !== '') {
-                $officer = User::where('nik', $nikClean)->first()
-                    ?? User::whereRaw("REPLACE(nik, ' ', '') = ?", [str_replace(' ', '', $nikClean)])->first();
-            }
-            if (!$officer && !empty($idSobat)) {
-                $officer = User::where('sobat_id', $idSobat)->first();
-            }
-            if (!$officer && !empty($namaPetugas)) {
-                $officer = User::whereRaw('LOWER(TRIM(name)) = ?', [strtolower($namaPetugas)])->first();
-            }
+            // 1. Find or create officer (prioritize Name+NIK and Name so swapped NIPs never hijack another officer)
+            $officer = $this->findMatchingOfficer($allOfficers, $namaPetugas, $nikClean, $idSobat);
 
             if (!$officer && !empty($namaPetugas)) {
                 $slugBase = Str::slug($namaPetugas, '');
@@ -1292,6 +1355,7 @@ class AssignmentController extends Controller
                     'gender' => $genderVal,
                 ]);
                 $createdOfficers++;
+                $allOfficers->push($officer);
             }
 
             // 2. Assign officer to assignment
