@@ -1283,12 +1283,13 @@
                 summaryMsg = `Berhasil membaca <strong>${data.officers ? data.officers.length : 0} petugas lapangan</strong> dari berkas Excel. Wilayah tugas berhasil diisi otomatis!`;
             }
             
-            const detectedOfficerCount = (data.officers && data.officers.length > 0) ? data.officers.length : (data.matched_officer_ids ? data.matched_officer_ids.length : 0);
-            if (detectedOfficerCount > 0) {
-                summaryMsg += `<br><span class="badge bg-success-subtle text-success border border-success-subtle mt-1 me-1"><i class="bi bi-people-fill"></i> ${detectedOfficerCount} Petugas terdeteksi & akan dialokasikan saat disimpan</span>`;
+            const registeredCount = data.matched_officer_ids ? data.matched_officer_ids.length : 0;
+            if (registeredCount > 0) {
+                summaryMsg += `<br><span class="badge bg-success-subtle text-success border border-success-subtle mt-1 me-1 text-wrap text-start"><i class="bi bi-people-fill"></i> ${registeredCount} Petugas terdaftar terdeteksi & akan dialokasikan saat disimpan</span>`;
             }
             if (data.unmatched_officers && data.unmatched_officers.length > 0) {
-                summaryMsg += `<br><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mt-1"><i class="bi bi-person-plus-fill"></i> ${data.unmatched_officers.length} Petugas baru (${data.unmatched_officers.slice(0, 3).join(', ')}${data.unmatched_officers.length > 3 ? '...' : ''}) akan otomatis dibuatkan akun saat kegiatan disimpan</span>`;
+                const previewNames = data.unmatched_officers.slice(0, 5).join(', ') + (data.unmatched_officers.length > 5 ? `, dan ${data.unmatched_officers.length - 5} lainnya` : '');
+                summaryMsg += `<br><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle mt-1 text-wrap text-start" style="white-space: normal;"><i class="bi bi-exclamation-triangle-fill"></i> ${data.unmatched_officers.length} Petugas belum terdaftar di Manajemen Pengguna (${previewNames}) — akan dilewati saat disimpan</span>`;
             }
 
             alertText.innerHTML = summaryMsg;

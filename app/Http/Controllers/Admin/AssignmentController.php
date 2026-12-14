@@ -163,14 +163,19 @@ class AssignmentController extends Controller
 
         // If excel file was uploaded directly in the form, process & allocate respondents & officers
         $extraMsg = '';
+        $skippedWarning = null;
         if ($request->hasFile('excel_file')) {
             $file = $request->file('excel_file');
             $ext = $file->getClientOriginalExtension();
             try {
                 $parsedRows = $this->excelParser->parse($file->getRealPath(), $ext);
                 $counts = $this->processParsedRowsForAssignment($assignment, $parsedRows);
-                if ($counts['respondents'] > 0) {
-                    $extraMsg = " Sebanyak {$counts['respondents']} sampel responden dan {$counts['officers']} petugas berhasil dialokasikan dari berkas Excel.";
+                if ($counts['respondents'] > 0 || $counts['officers'] > 0) {
+                    $extraMsg = " Sebanyak {$counts['respondents']} sampel responden dan {$counts['officers']} petugas terdaftar berhasil dialokasikan dari berkas Excel.";
+                }
+                if (!empty($counts['skipped_officers'])) {
+                    $skippedList = $counts['skipped_officers'];
+                    $skippedWarning = 'Sebanyak ' . count($skippedList) . ' nama/NIK pada Excel dilewati karena belum terdaftar di database (Manajemen Pengguna): ' . implode(', ', $skippedList) . '. Silakan tambahkan terlebih dahulu melalui menu Manajemen Pengguna oleh Administrator.';
                 }
             } catch (\Throwable $e) {
                 // Log and continue
@@ -199,8 +204,14 @@ class AssignmentController extends Controller
             "Membuat kegiatan baru: {$assignment->title} di {$assignment->location}."
         );
 
-        return redirect()->route('admin.assignments.show', $assignment)
+        $redirect = redirect()->route('admin.assignments.show', $assignment)
             ->with('success', "Kegiatan '{$assignment->title}' berhasil dibuat!{$extraMsg} Silakan tentukan pembagian tugas masing-masing petugas.");
+
+        if ($skippedWarning) {
+            $redirect->with('warning', $skippedWarning);
+        }
+
+        return $redirect;
     }
 
     /**
@@ -1131,18 +1142,22 @@ class AssignmentController extends Controller
             }
 
             if (!empty($pName)) {
-                if (!isset($officerSummary[$pName])) {
+                $nikRaw = preg_replace('/\.0+$/', '', trim((string) ($row['nik'] ?? ''))) ?? '';
+                $nikClean = ($nikRaw !== '' && $nikRaw !== '-') ? $nikRaw : '';
+                $idSobatClean = trim((string) ($row['id_sobat'] ?? ''));
+                $nikToken = preg_replace('/\s+/', '', strtolower($nikClean)) ?? '';
+                $summaryKey = $this->normalizePersonName($pName) . '|' . ($nikToken !== '' ? $nikToken : strtolower($idSobatClean));
+
+                if (!isset($officerSummary[$summaryKey])) {
                     $status = trim($row['status'] ?? '');
                     $role = trim($row['role'] ?? '') ?: trim($row['penugasan'] ?? '');
                     $origin = trim($row['wilayah_asal'] ?? '');
                     $destination = trim($row['wilayah_tugas'] ?? '');
-                    $nikRaw = preg_replace('/\.0+$/', '', trim((string) ($row['nik'] ?? ''))) ?? '';
-                    $nikClean = ($nikRaw !== '' && $nikRaw !== '-') ? $nikRaw : '';
 
-                    $officerSummary[$pName] = [
+                    $officerSummary[$summaryKey] = [
                         'name' => $pName,
                         'nik' => $nikClean,
-                        'id_sobat' => trim((string) ($row['id_sobat'] ?? '')),
+                        'id_sobat' => $idSobatClean,
                         'status' => $status,
                         'role' => $role ?: 'PPL',
                         'origin' => $origin,
@@ -1153,7 +1168,7 @@ class AssignmentController extends Controller
                     ];
                 }
                 if (!empty($sName)) {
-                    $officerSummary[$pName]['samples']++;
+                    $officerSummary[$summaryKey]['samples']++;
                 }
             }
         }
@@ -1162,10 +1177,11 @@ class AssignmentController extends Controller
         $matchedIds = [];
         $unmatchedOfficers = [];
 
-        foreach ($officerSummary as $name => $info) {
+        foreach ($officerSummary as $info) {
+            $officerName = (string) ($info['name'] ?? '');
             $matchedUser = $this->findMatchingOfficer(
                 $allOfficers,
-                (string) $name,
+                $officerName,
                 (string) ($info['nik'] ?? ''),
                 (string) ($info['id_sobat'] ?? '')
             );
@@ -1173,7 +1189,7 @@ class AssignmentController extends Controller
             if ($matchedUser) {
                 $matchedIds[] = $matchedUser->id;
             } else {
-                $unmatchedOfficers[] = $name;
+                $unmatchedOfficers[] = $officerName;
             }
         }
 
@@ -1285,6 +1301,7 @@ class AssignmentController extends Controller
         $createdOfficers = 0;
         $assignedOfficers = 0;
         $createdRespondents = 0;
+        $skippedOfficers = [];
         $allOfficers = User::fieldStaff()->get();
 
         foreach ($parsedRows as $row) {
@@ -1305,57 +1322,16 @@ class AssignmentController extends Controller
                 continue;
             }
 
-            // 1. Find or create officer (prioritize Name+NIK and Name so swapped NIPs never hijack another officer)
+            // 1. Cari petugas di database (jangan buat akun otomatis jika belum terdaftar)
             $officer = $this->findMatchingOfficer($allOfficers, $namaPetugas, $nikClean, $idSobat);
 
-            if (!$officer && !empty($namaPetugas)) {
-                $slugBase = Str::slug($namaPetugas, '');
-                if (empty($slugBase)) {
-                    $slugBase = 'petugas' . rand(100, 999);
+            if (!$officer && (!empty($namaPetugas) || $nikClean !== '')) {
+                $displayLabel = $namaPetugas !== '' ? $namaPetugas : $nikClean;
+                $skipKey = $this->normalizePersonName($displayLabel) . '|' . strtolower($nikClean);
+                if (!isset($skippedOfficers[$skipKey])) {
+                    $skippedOfficers[$skipKey] = $displayLabel;
                 }
-                $cleanUsername = $slugBase;
-                $counter = 1;
-                while (User::where('username', $cleanUsername)->exists()) {
-                    $cleanUsername = $slugBase . $counter++;
-                }
-
-                $cleanEmail = Str::slug($namaPetugas, '.') . '@bps.go.id';
-                $emailCounter = 1;
-                while (User::where('email', $cleanEmail)->exists()) {
-                    $cleanEmail = Str::slug($namaPetugas, '.') . $emailCounter++ . '@bps.go.id';
-                }
-
-                $gender = trim($row['jenis_kelamin'] ?? '');
-                $genderVal = null;
-                if (!empty($gender)) {
-                    $genderVal = (stripos($gender, 'p') === 0 || stripos($gender, 'wanita') !== false) ? 'Perempuan' : 'Laki-Laki';
-                }
-
-                $isOrganik = false;
-                if (!empty($statusRaw)) {
-                    $isOrganik = (AssignmentOfficer::canonicalizeMemberType($statusRaw) === AssignmentOfficer::TYPE_ORGANIK);
-                } elseif (!empty($roleInput)) {
-                    $isOrganik = (
-                        stripos($roleInput, 'pml') !== false ||
-                        stripos($roleInput, 'pengawas') !== false ||
-                        stripos($roleInput, 'pemeriksa') !== false
-                    );
-                }
-
-                $officer = User::create([
-                    'name' => $namaPetugas,
-                    'nik' => $nikClean !== '' ? $nikClean : null,
-                    'sobat_id' => $idSobat ?: null,
-                    'username' => $cleanUsername,
-                    'email' => $cleanEmail,
-                    'password' => Hash::make('bps7408'),
-                    'role' => $isOrganik ? 'pegawai' : 'petugas',
-                    'status' => 'active',
-                    'district' => $wilayahAsal ?: ($wilayahTugas ?: null),
-                    'gender' => $genderVal,
-                ]);
-                $createdOfficers++;
-                $allOfficers->push($officer);
+                continue;
             }
 
             // 2. Assign officer to assignment
@@ -1464,6 +1440,7 @@ class AssignmentController extends Controller
             'officers' => $assignedOfficers,
             'new_officers' => $createdOfficers,
             'respondents' => $createdRespondents,
+            'skipped_officers' => array_values($skippedOfficers),
         ];
     }
 
@@ -1511,8 +1488,8 @@ class AssignmentController extends Controller
 
         $createdAssignments = 0;
         $totalOfficers = 0;
-        $totalNewOfficers = 0;
         $totalRespondents = 0;
+        $skippedOfficersAll = [];
         $activityTitles = [];
 
         DB::beginTransaction();
@@ -1526,8 +1503,8 @@ class AssignmentController extends Controller
                 // Seluruh baris dialokasikan langsung ke kegiatan yang dipilih
                 $counts = $this->processParsedRowsForAssignment($chosenAssignment, $parsedRows);
                 $totalOfficers += $counts['officers'];
-                $totalNewOfficers += $counts['new_officers'];
                 $totalRespondents += $counts['respondents'];
+                $skippedOfficersAll = array_merge($skippedOfficersAll, $counts['skipped_officers'] ?? []);
                 $activityTitles[] = $chosenAssignment->title;
 
                 if ($scheduleId = $request->input('schedule_id')) {
@@ -1577,8 +1554,8 @@ class AssignmentController extends Controller
 
                     $counts = $this->processParsedRowsForAssignment($assignment, $rows);
                     $totalOfficers += $counts['officers'];
-                    $totalNewOfficers += $counts['new_officers'];
                     $totalRespondents += $counts['respondents'];
+                    $skippedOfficersAll = array_merge($skippedOfficersAll, $counts['skipped_officers'] ?? []);
 
                     if ($scheduleId = $request->input('schedule_id')) {
                         $schedule = Schedule::find($scheduleId);
@@ -1599,13 +1576,16 @@ class AssignmentController extends Controller
             );
 
             $msg = $totalRespondents > 0
-                ? "Import berhasil! {$totalRespondents} sampel responden & {$totalOfficers} penugasan petugas berhasil dialokasikan."
-                : "Import berhasil! {$totalOfficers} penugasan petugas berhasil diproses (Wilayah Asal otomatis ditarik dari Manajemen Pengguna).";
-            if ($totalNewOfficers > 0) {
-                $msg .= " ({$totalNewOfficers} akun petugas baru otomatis dibuatkan dengan password default: bps7408).";
+                ? "Import berhasil! {$totalRespondents} sampel responden & {$totalOfficers} penugasan petugas terdaftar berhasil dialokasikan."
+                : "Import berhasil! {$totalOfficers} penugasan petugas terdaftar berhasil diproses (Wilayah Asal otomatis ditarik dari Manajemen Pengguna).";
+
+            $skippedUnique = array_values(array_unique($skippedOfficersAll));
+            $redirect = back()->with('success', $msg);
+            if (!empty($skippedUnique)) {
+                $redirect->with('warning', 'Sebanyak ' . count($skippedUnique) . ' nama/NIK pada Excel dilewati karena belum terdaftar di database (Manajemen Pengguna): ' . implode(', ', $skippedUnique) . '. Silakan tambahkan terlebih dahulu melalui menu Manajemen Pengguna oleh Administrator.');
             }
 
-            return back()->with('success', $msg);
+            return $redirect;
 
         } catch (\Throwable $e) {
             DB::rollBack();

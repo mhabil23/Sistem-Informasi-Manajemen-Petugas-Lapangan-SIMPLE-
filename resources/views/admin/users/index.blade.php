@@ -446,6 +446,9 @@
             </div>
         </div>
         <div class="user-action-buttons d-flex align-items-center gap-2 flex-wrap">
+            <a href="{{ route('admin.users.export-mitra') }}" class="btn btn-outline-success rounded-pill px-3 py-1.5" style="font-size: 0.82rem;" title="Export seluruh data mitra dalam format Excel (.xlsx) sesuai template import">
+                <i class="bi bi-file-earmark-arrow-down-fill text-success me-1"></i> Export Mitra
+            </a>
             <button type="button" class="btn btn-outline-success rounded-pill px-3 py-1.5" data-bs-toggle="modal" data-bs-target="#importMitraModal" style="font-size: 0.82rem;" title="Upload file Excel daftar mitra untuk membuat/memperbarui akun petugas secara otomatis">
                 <i class="bi bi-file-earmark-excel-fill text-success me-1"></i> Import Mitra
             </button>

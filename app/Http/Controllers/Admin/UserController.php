@@ -952,9 +952,9 @@ class UserController extends Controller
     /**
      * Download format template spreadsheet (.xlsx / .csv) untuk import daftar mitra & NIK/NIP.
      */
-    public function downloadMitraTemplate(Request $request)
+    private function mitraTemplateHeaders(): array
     {
-        $headersList = [
+        return [
             'SOBAT ID',
             'Nama Lengkap',
             'NIK / NIP',
@@ -969,6 +969,63 @@ class UserController extends Controller
             'Tempat, Tanggal Lahir',
             'Pendidikan',
         ];
+    }
+
+    private function mitraTemplateColWidths(): array
+    {
+        return [16, 26, 22, 28, 16, 22, 22, 20, 20, 28, 15, 28, 22];
+    }
+
+    /**
+     * Export all Mitra (role = petugas) to Excel (.xlsx) using the import template structure.
+     */
+    public function exportMitra()
+    {
+        $mitras = User::where('role', 'petugas')
+            ->orderBy('name')
+            ->get();
+
+        $rows = $mitras->map(function (User $u) {
+            return [
+                (string) ($u->sobat_id ?? ''),
+                (string) ($u->name ?? ''),
+                (string) ($u->nik ?? ''),
+                (string) ($u->email ?? ''),
+                (string) ($u->phone ?? ''),
+                (string) ($u->resolved_position ?? ($u->position ?: 'Mitra')),
+                (string) ($u->rank ?: '-'),
+                (string) ($u->district ?? ''),
+                (string) ($u->village ?? ''),
+                (string) ($u->address ?? ''),
+                (string) ($u->gender ?? ''),
+                (string) ($u->birth_info ?? ''),
+                (string) ($u->education ?? ''),
+            ];
+        })->all();
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'exp_mitra_') . '.xlsx';
+        $this->excelParser->createSimpleXlsx(
+            $tmpPath,
+            $this->mitraTemplateHeaders(),
+            $rows,
+            'Data Mitra',
+            $this->mitraTemplateColWidths()
+        );
+
+        $filename = 'Data_Mitra_SIMPEL_' . date('Ymd_His') . '.xlsx';
+
+        return response()->stream(function () use ($tmpPath) {
+            readfile($tmpPath);
+            @unlink($tmpPath);
+        }, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename=' . $filename,
+        ]);
+    }
+
+    public function downloadMitraTemplate(Request $request)
+    {
+        $headersList = $this->mitraTemplateHeaders();
 
         $sampleRows = [
             [
@@ -1005,7 +1062,7 @@ class UserController extends Controller
 
         if ($request->query('format') === 'xlsx') {
             $tmpPath = tempnam(sys_get_temp_dir(), 'tpl_mitra_') . '.xlsx';
-            $colWidths = [16, 26, 22, 28, 16, 22, 22, 20, 20, 28, 15, 28, 22];
+            $colWidths = $this->mitraTemplateColWidths();
             $this->excelParser->createSimpleXlsx($tmpPath, $headersList, $sampleRows, 'Template Pengguna', $colWidths);
 
             return response()->stream(function () use ($tmpPath) {
